@@ -1,13 +1,14 @@
 # Fixtures from the elucidation frontend
 
-This group contains the upstream synthetic 4-chlorobenzylamine specimen and the
-reference vector later generated from it in SECS. They share a content origin,
-but have different creation steps.
+This group contains the synthetic 4-chlorobenzylamine specimen, its reference
+vector generated in SECS, and an experimental ethylvinylether proton spectrum
+copied from the same frontend repository.
 
 | File | Who supplied the content and what happened to it |
 | --- | --- |
 | [upstream-4-chlorobenzylamine.jdx](jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx) | Copied byte-for-byte from the elucidation frontend fixture. |
 | [upstream-4-chlorobenzylamine.jdx.reference.json](jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx.reference.json) | Derived from that specimen by a Codex-authored SECS script calling the frontend decoder and normalization code. |
+| [ethylvinylether/1h.jdx](jcamp/ethylvinylether/1h.jdx) | Experimental spectrum contributed to the frontend by Luc Patiny; copied unchanged through SECS. |
 
 ## Upstream attribution
 
@@ -21,9 +22,22 @@ The [introducing commit](https://github.com/numpde/fork-of-elucidation.cheminfo.
 records Luc Patiny as commit author and credits Claude Opus 4.8 assistance.
 The specimen matches the pinned upstream file byte-for-byte.
 
+## Ethylvinylether spectrum
+
+[jcamp/ethylvinylether/1h.jdx](jcamp/ethylvinylether/1h.jdx) is copied unchanged
+from `src/spectrum/__tests__/data/ethylvinylether/1h.jdx` at the same pinned
+frontend revision. Its Bruker export records an acquisition from October 2003;
+it is experimental data, not a synthetic fixture generated for the frontend.
+Luc Patiny contributed the file in the introducing frontend commit linked above.
+
+The pinned frontend [README](https://github.com/numpde/fork-of-elucidation.cheminfo.org/blob/5ab78f61e9fb679f3f0b9823be5217ae250e213f/README.md#licence)
+declares MIT for the repository. This specimen has no separate embedded licence
+declaration. The synthetic specimen's public-domain statement applies only to
+that specimen.
+
 ## SECS derivation and import
 
-Both files were imported through
+The synthetic specimen and its reference vector were imported through
 [secs-repro at d04f1b2](https://github.com/numpde/secs-repro/tree/d04f1b281758621e551fdba924aa7f13d98473f4),
 from `tests/fixtures/input/`. The
 [SECS generator](https://github.com/numpde/secs-repro/blob/d04f1b281758621e551fdba924aa7f13d98473f4/tools/generate_input_fixtures.mjs)
@@ -44,8 +58,10 @@ from the specimen's embedded public-domain statement.
 
 ## File inventory
 
-This group contains 2 files. Original source names below are relative to
-`tests/fixtures/input/` in the pinned SECS revision. Each `.reference.json` derives
+This group contains 3 files. The original synthetic specimen and reference names
+are relative to `tests/fixtures/input/` in the pinned SECS revision. The
+ethylvinylether spectrum came from `tests/fixtures/jcamp/ethylvinylether/1h.jdx`
+in SECS at `146ee09`. Each `.reference.json` derives
 from the neighbouring file with that suffix removed.
 
 <details>
@@ -55,6 +71,7 @@ from the neighbouring file with that suffix removed.
 | --- | --- | --- |
 | [jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx](jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx) | `upstream-4-chlorobenzylamine.jdx` | `9852cd6b851f83ab0c7e372ec9d800b72b0cd5aa54bec32e4e91fc92efcd11ff` |
 | [jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx.reference.json](jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx.reference.json) | `upstream-4-chlorobenzylamine.jdx.reference.json` | `228075eeb747cf6b5db2028253769312e304bae3e30e4aebf2f29368439c9da6` |
+| [jcamp/ethylvinylether/1h.jdx](jcamp/ethylvinylether/1h.jdx) | `tests/fixtures/jcamp/ethylvinylether/1h.jdx` | `aad06d2c1826937449d24b761b1b8b511840e9956172c2290e5630e237291c8a` |
 
 </details>
 
