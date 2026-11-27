@@ -6,7 +6,7 @@ structure records, invented annotations and test scenarios.
 
 The generators and source commits below record how these fixtures were made.
 Libraries supplied encoding, loading and processing.
-The copied 4-chlorobenzylamine specimen and its derived reference are documented
+The copied 4-chlorobenzylamine specimen is documented
 separately in [elucidation-cheminfo](../elucidation-cheminfo/README.md).
 
 ## Source and licence
@@ -20,8 +20,8 @@ Two scripts account for the files:
 
 | Generator at the imported revision | Responsibility |
 | --- | --- |
-| [generate_input_fixtures.mjs](https://github.com/numpde/secs-repro/blob/d04f1b281758621e551fdba924aa7f13d98473f4/tools/generate_input_fixtures.mjs) | Signals, structures, annotations, vendor files, mixed-nucleus NMRium state and JCAMP reference vectors. |
-| [generate_nmrium_fixtures.mjs](https://github.com/numpde/secs-repro/blob/d04f1b281758621e551fdba924aa7f13d98473f4/tools/generate_nmrium_fixtures.mjs) | URL-backed and stored-shift NMRium states, embedded archive and their reference vectors. |
+| [generate_input_fixtures.mjs](https://github.com/numpde/secs-repro/blob/d04f1b281758621e551fdba924aa7f13d98473f4/tools/generate_input_fixtures.mjs) | Signals, structures, annotations, vendor files, mixed-nucleus NMRium state and JCAMP encodings. |
+| [generate_nmrium_fixtures.mjs](https://github.com/numpde/secs-repro/blob/d04f1b281758621e551fdba924aa7f13d98473f4/tools/generate_nmrium_fixtures.mjs) | URL-backed and stored-shift NMRium states, embedded archives. |
 
 The initial recipes and mixed-nucleus state appear in [8b93e80](https://github.com/numpde/secs-repro/commit/8b93e80b3b887ad70077944675c4e8563b064304).
 Later additions introduce the [alternate signal](https://github.com/numpde/secs-repro/commit/630dfdd),
@@ -114,16 +114,10 @@ counts of 3 and 2, and a relative `file:proton.jdx` resource link. Its local pro
 companion is a byte-identical copy of [the SECS proton fixture](jcamp/processed-proton/proton.jdx),
 kept beside the SDF so that resource link remains usable.
 
-## Reference processing and software
+## Generation software
 
-JCAMP `.reference.json` files were generated in SECS using the pinned frontend's
-[readSpectrum](https://github.com/numpde/fork-of-elucidation.cheminfo.org/blob/5ab78f61e9fb679f3f0b9823be5217ae250e213f/src/spectrum/readSpectrum.ts)
-and [normalizeSpectrum](https://github.com/numpde/fork-of-elucidation.cheminfo.org/blob/5ab78f61e9fb679f3f0b9823be5217ae250e213f/src/spectrum/normalize.ts).
-The former decodes and processes FIDs where applicable; the latter produces the
-10,000-point SECS vectors. NMRium references use `readNMRiumObject` or
-`readNMRiumArchive` with `autoProcessing: false` before the same normalization.
-These outputs inherit their input content's origin; processing is recorded as
-a separate contribution.
+SECS retains and generates its own 10,000-point normalized reference vectors.
+This repository keeps scientific specimens in their source domains.
 
 The following versions and package licence declarations come from the pinned
 [frontend dependency lock](https://github.com/numpde/fork-of-elucidation.cheminfo.org/blob/5ab78f61e9fb679f3f0b9823be5217ae250e213f/package-lock.json).
@@ -139,9 +133,8 @@ These are software licence declarations; fixture declarations are listed above.
 
 ## File inventory
 
-This group contains 45 files. Original source names below are relative to
-`tests/fixtures/input/` in the pinned SECS revision. Each `.reference.json` derives
-from the neighbouring file with that suffix removed.
+Original source names below are relative to `tests/fixtures/input/` in the
+pinned SECS revision. Model-normalized reference vectors remain in SECS.
 
 <details>
 <summary>File paths, original names and SHA-256 hashes</summary>
@@ -153,40 +146,26 @@ from the neighbouring file with that suffix removed.
 | [bruker/zero-group-delay/dataset/acqus](bruker/zero-group-delay/dataset/acqus) | `bruker-acqus.txt` | `5f3abe39e3ce0c453c05aa7f57442d34fca4354ad5975d01c6ac0dbf88db6958` |
 | [bruker/zero-group-delay/dataset/fid](bruker/zero-group-delay/dataset/fid) | `bruker-fid.bin` | `6ef876051bfb6e99347f288621cf4c632a1dc8f9a9c6898758f26a6af3798729` |
 | [jcamp/alternate-proton/alternate.jdx](jcamp/alternate-proton/alternate.jdx) | `alternate.jdx` | `9fa28624cdf929375782b586bb07ba37da0474fa023ec0f36a0c3c98240bc1aa` |
-| [jcamp/alternate-proton/alternate.jdx.reference.json](jcamp/alternate-proton/alternate.jdx.reference.json) | `alternate.jdx.reference.json` | `6c2519a6e5e7fdb13c0b45be8b91231e784c6133b7d48c608cf5ab9436a8b9d3` |
 | [jcamp/ascending-axis/ascending.jdx](jcamp/ascending-axis/ascending.jdx) | `ascending.jdx` | `4b40fdd62bb6ee13c2b528ac18d9354659bc95c7c31c7bdc34e50f009ad252c8` |
-| [jcamp/ascending-axis/ascending.jdx.reference.json](jcamp/ascending-axis/ascending.jdx.reference.json) | `ascending.jdx.reference.json` | `dd22a0cfe2671c691dbdc516756156d282b4967743a9dd2f2c225e6267660b9e` |
 | [jcamp/complex-spectrum/complex.jdx](jcamp/complex-spectrum/complex.jdx) | `complex.jdx` | `6762f492495546eca3c735f45f937d904e56d7a09392cdc9df5fa7d00e6ed0db` |
-| [jcamp/complex-spectrum/complex.jdx.reference.json](jcamp/complex-spectrum/complex.jdx.reference.json) | `complex.jdx.reference.json` | `f9a5fb6e22235138f7343766580c7e838db8d091054aaf005cb464a00e3901a4` |
 | [jcamp/encoded-dif/encoded-dif.jdx](jcamp/encoded-dif/encoded-dif.jdx) | `encoded-dif.jdx` | `ee6961847f13f999b8474cdc676c94b70daa6851f17364ebd76784ab0f982a92` |
-| [jcamp/encoded-dif/encoded-dif.jdx.reference.json](jcamp/encoded-dif/encoded-dif.jdx.reference.json) | `encoded-dif.jdx.reference.json` | `9498f5e1aac01d67791bece6c33a1bfd8b328b8dad4c8776d42082e81a03c1b5` |
 | [jcamp/encoded-difdup/encoded-difdup.jdx](jcamp/encoded-difdup/encoded-difdup.jdx) | `encoded-difdup.jdx` | `d1a47ae896e443235151415401fa8e81802dd50399d338812c6f75d3c550d059` |
-| [jcamp/encoded-difdup/encoded-difdup.jdx.reference.json](jcamp/encoded-difdup/encoded-difdup.jdx.reference.json) | `encoded-difdup.jdx.reference.json` | `4345a329955c10e80136c68c030fd2ac3cf510229339dae0d73b4b72c6c2e706` |
 | [jcamp/encoded-fix/encoded-fix.jdx](jcamp/encoded-fix/encoded-fix.jdx) | `encoded-fix.jdx` | `d6152afc8df5710f1c6a1c01b8bc42e824c2f33522ef156d0b6c2cf123b1fefe` |
-| [jcamp/encoded-fix/encoded-fix.jdx.reference.json](jcamp/encoded-fix/encoded-fix.jdx.reference.json) | `encoded-fix.jdx.reference.json` | `1fe495dfac2f2bd1f9590ab41679f3a04515a73d61372755b6f39321fba70b94` |
 | [jcamp/encoded-pac/encoded-pac.jdx](jcamp/encoded-pac/encoded-pac.jdx) | `encoded-pac.jdx` | `c0a59507d9046ac2377cfd840430d6681aad20fced13644597b026a8d6ac73ec` |
-| [jcamp/encoded-pac/encoded-pac.jdx.reference.json](jcamp/encoded-pac/encoded-pac.jdx.reference.json) | `encoded-pac.jdx.reference.json` | `9809877e63977a4eef9af2914a0293b4764e46fa329dce6aa8cffd08d847ae0c` |
 | [jcamp/encoded-sqz/encoded-sqz.jdx](jcamp/encoded-sqz/encoded-sqz.jdx) | `encoded-sqz.jdx` | `61b9553a59595d1b0cb22f8600efd8475f1bf5454cc9394a478ccd86fc4587cd` |
-| [jcamp/encoded-sqz/encoded-sqz.jdx.reference.json](jcamp/encoded-sqz/encoded-sqz.jdx.reference.json) | `encoded-sqz.jdx.reference.json` | `b0dd1f60258a6c1997cd9acf8aaad452f8ffd7b3a217d6c9888f4a275130f31e` |
 | [jcamp/fid/fid.jdx](jcamp/fid/fid.jdx) | `fid.jdx` | `6cb7f4ad267371d37fc91bd4672f3d0d4b96a81475ed134cc3672059c3a433ff` |
-| [jcamp/fid/fid.jdx.reference.json](jcamp/fid/fid.jdx.reference.json) | `fid.jdx.reference.json` | `5d82f7043bf00605613c5e44a3211f5c2ee665410cc024eafd80b700a5b30c17` |
 | [jcamp/linked-spectrum-and-peaks/linked.jdx](jcamp/linked-spectrum-and-peaks/linked.jdx) | `linked.jdx` | `3d3d280d8721bb32d9781f56bee828169fd68d884cae43a548d049cdecf5ae02` |
-| [jcamp/linked-spectrum-and-peaks/linked.jdx.reference.json](jcamp/linked-spectrum-and-peaks/linked.jdx.reference.json) | `linked.jdx.reference.json` | `05fb874842b74313811f28d4025d02852744227ba7f37c99d892aa20f60dd399` |
 | [jcamp/magnitude-fid/fid-magnitude.jdx](jcamp/magnitude-fid/fid-magnitude.jdx) | `fid-magnitude.jdx` | `9a116376dade0ac20f7ce0a095d78404d946b1b349f05aa6e45b3b8ed6c9f4ad` |
-| [jcamp/magnitude-fid/fid-magnitude.jdx.reference.json](jcamp/magnitude-fid/fid-magnitude.jdx.reference.json) | `fid-magnitude.jdx.reference.json` | `4eb88519a352b1a04833b05356cb389fd3b9e312382425ac90b765c56ae51e32` |
 | [jcamp/peak-table/peaks.jdx](jcamp/peak-table/peaks.jdx) | `peaks.jdx` | `f3ba8b26f10836b9a53f19338a08aa498a8bb83e7f98b8ff9fe02af27bce39b3` |
 | [jcamp/processed-carbon/carbon.jdx](jcamp/processed-carbon/carbon.jdx) | `carbon.jdx` | `43f20115ff2f9a7718c339ce49078973c8487932d41abbae27b9bfa36a9113dc` |
 | [jcamp/processed-proton/proton.jdx](jcamp/processed-proton/proton.jdx) | `proton.jdx` | `5ca3cf4be2aef92c1dbe0b4b259a740fc36bf29930581cd23439628b8cbb4e7d` |
-| [jcamp/processed-proton/proton.jdx.reference.json](jcamp/processed-proton/proton.jdx.reference.json) | `proton.jdx.reference.json` | `69e97f5712e52659eeef5694f2b7818d02b499c8ff15f2ef8139626270b4bd2d` |
 | [jcamp/two-dimensional/synthetic-2d.jdx](jcamp/two-dimensional/synthetic-2d.jdx) | `synthetic-2d.jdx` | `5e36484e753255065345919afd87cc956599ef37f7972be1ca70fc663279c8e5` |
 | [jeol/processed/synthetic.jdf](jeol/processed/synthetic.jdf) | `synthetic.jdf` | `c6efc1ff2f45ade085011db7b8fd0f162e8608366d93a686129f678ac01e3e75` |
 | [nmredata/assigned-spectrum/annotations.sdf](nmredata/assigned-spectrum/annotations.sdf) | `annotations.sdf` | `07dcbe58b0cf80fc822e3328fdcd88f8da881f1088dce26666246a4bcbebd1b9` |
 | [nmredata/assigned-spectrum/proton.jdx](nmredata/assigned-spectrum/proton.jdx) | `proton.jdx` | `5ca3cf4be2aef92c1dbe0b4b259a740fc36bf29930581cd23439628b8cbb4e7d` |
 | [nmrium/embedded-resource/resource-embedded.nmrium.zip](nmrium/embedded-resource/resource-embedded.nmrium.zip) | `resource-embedded.nmrium.zip` | `a70d10cb6507d24a5aea32b42285b9aab09904f3287e108ecd0270369e69982e` |
-| [nmrium/embedded-resource/resource-embedded.nmrium.zip.reference.json](nmrium/embedded-resource/resource-embedded.nmrium.zip.reference.json) | `resource-embedded.nmrium.zip.reference.json` | `c73e9d83e5ba04e6f474c065b0cc8175342bb972872b117595955765e34765bd` |
 | [nmrium/multiple-nuclei/mixed.nmrium](nmrium/multiple-nuclei/mixed.nmrium) | `mixed.nmrium` | `01304ee308bc98bee7c45d70a8b7e04240f22def480bba3ce772f55a7ebc7fef` |
 | [nmrium/stored-shift/stored-shift.nmrium](nmrium/stored-shift/stored-shift.nmrium) | `stored-shift.nmrium` | `a6092f828124ba2c606144fe27e22245ba6056bbb8846bdbb0244fa6d8722f3f` |
-| [nmrium/stored-shift/stored-shift.nmrium.reference.json](nmrium/stored-shift/stored-shift.nmrium.reference.json) | `stored-shift.nmrium.reference.json` | `feeef083caf86e9b41e98710dfbc00b6b6be20e2ae50fd4e6672289af32d5443` |
 | [nmrium/url-resource/resource-wrapper.nmrium](nmrium/url-resource/resource-wrapper.nmrium) | `resource-wrapper.nmrium` | `c0c6a6c4356ddff08d4fb3b56ee0937dca838fef9096507b3613a2fd5e335376` |
 | [structures/ethanol/ethanol.mol](structures/ethanol/ethanol.mol) | `ethanol.mol` | `8cda2db06b542750f1a616c6f23374ab9725b26ed40aec5637a05797308c1a50` |
 | [structures/ethanol/ethanol.sdf](structures/ethanol/ethanol.sdf) | `ethanol.sdf` | `04aece165659045ee39f427af47b03a7273f3b69ee0ab961963911a24422e7a7` |
@@ -233,3 +212,11 @@ identifies the reference producer used for these vectors.
 | Reference build | `883f3bb634d7e52cd0bfa8d853d08d103339eda022d0a26f9c06428e6c654999` |
 
 </details>
+
+## Generation ownership
+
+The specimen generators now live in `infrastructure/fixtures/`. Run
+`make fixtures/image FRONTEND_SOURCE=<checkout>` once, then `make fixtures/write`.
+Both lanes require an explicit Docker context.
+SECS owns the model-normalized reference vectors; they are retained and
+regenerated in `secs-repro`, not in this specimen collection.

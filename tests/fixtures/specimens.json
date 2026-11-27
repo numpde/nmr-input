@@ -1,0 +1,96 @@
+{
+  "alternate.jdx": [
+    "secs-repro/jcamp/alternate-proton/alternate.jdx"
+  ],
+  "annotations.sdf": [
+    "secs-repro/nmredata/assigned-spectrum/annotations.sdf"
+  ],
+  "ascending.jdx": [
+    "secs-repro/jcamp/ascending-axis/ascending.jdx"
+  ],
+  "bruker-1r.bin": [
+    "secs-repro/bruker/processed/dataset/pdata/1/1r"
+  ],
+  "bruker-acqus.txt": [
+    "secs-repro/bruker/zero-group-delay/dataset/acqus"
+  ],
+  "bruker-fid.bin": [
+    "secs-repro/bruker/zero-group-delay/dataset/fid"
+  ],
+  "bruker-procs.txt": [
+    "secs-repro/bruker/processed/dataset/pdata/1/procs"
+  ],
+  "carbon.jdx": [
+    "secs-repro/jcamp/processed-carbon/carbon.jdx"
+  ],
+  "complex.jdx": [
+    "secs-repro/jcamp/complex-spectrum/complex.jdx"
+  ],
+  "encoded-dif.jdx": [
+    "secs-repro/jcamp/encoded-dif/encoded-dif.jdx"
+  ],
+  "encoded-difdup.jdx": [
+    "secs-repro/jcamp/encoded-difdup/encoded-difdup.jdx"
+  ],
+  "encoded-fix.jdx": [
+    "secs-repro/jcamp/encoded-fix/encoded-fix.jdx"
+  ],
+  "encoded-pac.jdx": [
+    "secs-repro/jcamp/encoded-pac/encoded-pac.jdx"
+  ],
+  "encoded-sqz.jdx": [
+    "secs-repro/jcamp/encoded-sqz/encoded-sqz.jdx"
+  ],
+  "ethanol.mol": [
+    "secs-repro/structures/ethanol/ethanol.mol"
+  ],
+  "ethanol.sdf": [
+    "secs-repro/structures/ethanol/ethanol.sdf"
+  ],
+  "fid-magnitude.jdx": [
+    "secs-repro/jcamp/magnitude-fid/fid-magnitude.jdx"
+  ],
+  "fid.jdx": [
+    "secs-repro/jcamp/fid/fid.jdx"
+  ],
+  "linked.jdx": [
+    "secs-repro/jcamp/linked-spectrum-and-peaks/linked.jdx"
+  ],
+  "mixed.nmrium": [
+    "secs-repro/nmrium/multiple-nuclei/mixed.nmrium"
+  ],
+  "peaks.jdx": [
+    "secs-repro/jcamp/peak-table/peaks.jdx"
+  ],
+  "proton.jdx": [
+    "secs-repro/jcamp/processed-proton/proton.jdx",
+    "secs-repro/nmredata/assigned-spectrum/proton.jdx"
+  ],
+  "resource-embedded.nmrium.zip": [
+    "secs-repro/nmrium/embedded-resource/resource-embedded.nmrium.zip"
+  ],
+  "resource-wrapper.nmrium": [
+    "secs-repro/nmrium/url-resource/resource-wrapper.nmrium"
+  ],
+  "stored-shift.nmrium": [
+    "secs-repro/nmrium/stored-shift/stored-shift.nmrium"
+  ],
+  "structures.smi": [
+    "secs-repro/structures/multiple-records/structures.smi"
+  ],
+  "synthetic-2d.jdx": [
+    "secs-repro/jcamp/two-dimensional/synthetic-2d.jdx"
+  ],
+  "synthetic.jdf": [
+    "secs-repro/jeol/processed/synthetic.jdf"
+  ],
+  "upstream-4-chlorobenzylamine.jdx": [
+    "elucidation-cheminfo/jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx"
+  ],
+  "varian-fid.bin": [
+    "secs-repro/varian/centered-fid/dataset/fid"
+  ],
+  "varian-procpar.txt": [
+    "secs-repro/varian/centered-fid/dataset/procpar"
+  ]
+}

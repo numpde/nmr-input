@@ -21,3 +21,8 @@ unexport ARTIFACTS NMR_INPUT_ARTIFACTS
 ifeq ($(origin ARTIFACTS),command line)
 override export NMR_INPUT_ARTIFACTS := $(value ARTIFACTS)
 endif
+
+unexport FRONTEND_SOURCE NMR_INPUT_FRONTEND_SOURCE
+ifeq ($(origin FRONTEND_SOURCE),command line)
+override export NMR_INPUT_FRONTEND_SOURCE := $(value FRONTEND_SOURCE)
+endif

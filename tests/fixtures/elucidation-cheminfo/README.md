@@ -1,13 +1,12 @@
 # Fixtures from the elucidation frontend
 
-This group contains the synthetic 4-chlorobenzylamine specimen, its reference
-vector generated in SECS, and an experimental ethylvinylether proton spectrum
+This group contains the synthetic 4-chlorobenzylamine specimen and an
+experimental ethylvinylether proton spectrum
 copied from the same frontend repository.
 
 | File | Who supplied the content and what happened to it |
 | --- | --- |
 | [upstream-4-chlorobenzylamine.jdx](jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx) | Copied byte-for-byte from the elucidation frontend fixture. |
-| [upstream-4-chlorobenzylamine.jdx.reference.json](jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx.reference.json) | Derived from that specimen by a Codex-authored SECS script calling the frontend decoder and normalization code. |
 | [ethylvinylether/1h.jdx](jcamp/ethylvinylether/1h.jdx) | Experimental spectrum contributed to the frontend by Luc Patiny; copied unchanged through SECS. |
 
 ## Upstream attribution
@@ -35,34 +34,17 @@ declares MIT for the repository. This specimen has no separate embedded licence
 declaration. The synthetic specimen's public-domain statement applies only to
 that specimen.
 
-## SECS derivation and import
+## Import through SECS
 
-The synthetic specimen and its reference vector were imported through
+The synthetic specimen was imported unchanged through
 [secs-repro at d04f1b2](https://github.com/numpde/secs-repro/tree/d04f1b281758621e551fdba924aa7f13d98473f4),
-from `tests/fixtures/input/`. The
-[SECS generator](https://github.com/numpde/secs-repro/blob/d04f1b281758621e551fdba924aa7f13d98473f4/tools/generate_input_fixtures.mjs)
-copies the specimen unchanged, then generates the reference by calling
-[readSpectrum](https://github.com/numpde/fork-of-elucidation.cheminfo.org/blob/5ab78f61e9fb679f3f0b9823be5217ae250e213f/src/spectrum/readSpectrum.ts)
-and [normalizeSpectrum](https://github.com/numpde/fork-of-elucidation.cheminfo.org/blob/5ab78f61e9fb679f3f0b9823be5217ae250e213f/src/spectrum/normalize.ts).
-The result is a 10,000-point SECS preparation vector.
-Its `input_sha256` identifies the neighbouring JCAMP file.
-
-The donor [manifest](https://github.com/numpde/secs-repro/blob/d04f1b281758621e551fdba924aa7f13d98473f4/tests/fixtures/input/provenance.json)
-preserves the specimen's public-domain declaration for both records and leaves
-their individual author unset. For the derived vector, that licence field was
-inherited from the input record by the generator.
-
-The [software and processing record](../secs-repro/README.md#reference-processing-and-software)
-identifies the pinned tool versions. Software licence declarations are separate
-from the specimen's embedded public-domain statement.
+from `tests/fixtures/input/`. Its model-normalized reference vector belongs to
+SECS and is retained there. The [generation software record](../secs-repro/README.md#generation-software)
+identifies the pinned tools used to copy the specimen.
 
 ## File inventory
 
-This group contains 3 files. The original synthetic specimen and reference names
-are relative to `tests/fixtures/input/` in the pinned SECS revision. The
-ethylvinylether spectrum came from `tests/fixtures/jcamp/ethylvinylether/1h.jdx`
-in SECS at `146ee09`. Each `.reference.json` derives
-from the neighbouring file with that suffix removed.
+This group contains the two specimens listed below.
 
 <details>
 <summary>File paths, original names and SHA-256 hashes</summary>
@@ -70,7 +52,6 @@ from the neighbouring file with that suffix removed.
 | File | Original name | SHA-256 |
 | --- | --- | --- |
 | [jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx](jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx) | `upstream-4-chlorobenzylamine.jdx` | `9852cd6b851f83ab0c7e372ec9d800b72b0cd5aa54bec32e4e91fc92efcd11ff` |
-| [jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx.reference.json](jcamp/4-chlorobenzylamine/upstream-4-chlorobenzylamine.jdx.reference.json) | `upstream-4-chlorobenzylamine.jdx.reference.json` | `228075eeb747cf6b5db2028253769312e304bae3e30e4aebf2f29368439c9da6` |
 | [jcamp/ethylvinylether/1h.jdx](jcamp/ethylvinylether/1h.jdx) | `tests/fixtures/jcamp/ethylvinylether/1h.jdx` | `aad06d2c1826937449d24b761b1b8b511840e9956172c2290e5630e237291c8a` |
 
 </details>
@@ -89,3 +70,11 @@ identifies the reference producer used for these vectors.
 | Reference build | `883f3bb634d7e52cd0bfa8d853d08d103339eda022d0a26f9c06428e6c654999` |
 
 </details>
+
+## Generation ownership
+
+The specimen generators now live in `infrastructure/fixtures/`. Run
+`make fixtures/image FRONTEND_SOURCE=<checkout>` once, then `make fixtures/write`.
+Both lanes require an explicit Docker context.
+SECS owns the model-normalized reference vectors; they are retained and
+regenerated in `secs-repro`, not in this specimen collection.
