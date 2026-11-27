@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -33,8 +34,13 @@ def clean_revision():
     return git('rev-parse', 'HEAD')
 
 
-def empty_output():
-    selected = Path(choose('OUTPUT')).expanduser().absolute()
+def empty_output(tag=None):
+    automatic = tag is not None and explicit('OUTPUT') is None
+    selected = ROOT / 'tmp/release' / tag if automatic else Path(choose('OUTPUT')).expanduser().absolute()
+    if automatic:
+        if selected != selected.resolve():
+            raise InputError('Release output must be a canonical directory without symlinks.')
+        selected.mkdir(mode=0o700, parents=True, exist_ok=True)
     output = selected.resolve(strict=True)
     if selected != output or output.stat().st_uid != os.getuid():
         raise InputError('OUTPUT must be a canonical directory owned by the caller, without symlinks.')
@@ -95,7 +101,8 @@ def build(*, release=False):
         if len(notes) != 1:
             raise InputError(f'Commit one authored notes/NNN_release_{tag}.md before preparing this release.')
         note = notes[0].read_bytes()
-    output = empty_output()
+    output = empty_output(tag)
+    print(f'Preparing artifacts in {output}', flush=True)
     endpoint = docker_endpoint()
     pool = Path(choose('WHEELHOUSE')).expanduser().resolve(strict=True)
     scratch_root = ROOT / 'tmp/build'
@@ -147,6 +154,9 @@ def build(*, release=False):
         hashes = {str(path.relative_to(output)): digest(path) for path in sorted(output.rglob('*')) if path.is_file()}
         (output / 'sha256.json').write_text(json.dumps(hashes, indent=2) + '\n')
     print(f'Qualified artifacts: {output}')
+    if release:
+        print('After reviewing the candidate, publish with:\n  ' + shlex.join([
+            'make', 'publish/release', f'TAG={tag}', f'ARTIFACTS={output}']))
 
 
 def publish():

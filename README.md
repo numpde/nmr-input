@@ -38,13 +38,16 @@ Commit an authored `notes/NNN_release_vX.Y.Z.md`, match `pyproject.toml`'s versi
 and use a clean checkout with the intended GitHub `origin` configured.
 
 ```sh
-make publish/prepare TAG=vX.Y.Z OUTPUT=/path/to/empty-release \
+make publish/prepare TAG=vX.Y.Z \
   DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
 # Review the candidate and its qualification log before explicitly publishing:
-make publish/release TAG=vX.Y.Z ARTIFACTS=/path/to/empty-release
+make publish/release TAG=vX.Y.Z ARTIFACTS=tmp/release/vX.Y.Z
 ```
 
-Preparation builds a Git snapshot. Publication checks its source revision,
+Preparation creates `tmp/release/<tag>/` automatically and builds a Git snapshot.
+The candidate and qualification log remain there for review. An existing nonempty
+directory is preserved; `OUTPUT=/path/to/empty-directory` selects another destination.
+Publication checks its source revision,
 notes, complete artifact inventory and qualification hashes, creates a draft,
 downloads and compares every uploaded asset, then publishes. Existing releases
 and tags are not replaced. A failed upload or comparison leaves the draft for
