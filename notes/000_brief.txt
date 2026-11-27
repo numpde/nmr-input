@@ -1,0 +1,16 @@
+Build a standalone Python package for discovering, inspecting, decoding and explicitly processing scientific NMR inputs across providers. Extract SECS’s existing readers and tests; make SECS and MolDeTr consumers.
+
+Provide a typed API and interpreter tool schemas for discovering representations, inspecting their scientific properties, and preparing an exact selection. Return source provenance, processing history and actionable problems. Keep API transport, LLM conversations and model-specific preparation in consumers.
+
+Quality criteria:
+
+- **Reusable:** SECS and MolDeTr use the same package without provider-name branches.
+- **Discoverable:** interpreters can distinguish alternatives, inspect evidence and identify missing information without guessing formats or paths.
+- **Scientifically honest:** preserve units, axes and processing state; never invent metadata or silently substitute processing.
+- **Traceable:** every selection identifies its source data; changed sources invalidate prior selections.
+- **Explicit failures:** distinguish unsupported content, malformed data, incomplete discovery and unsuitable selections; explain what would resolve each.
+- **Bounded:** enforce archive, memory and output limits; no implicit network access or executable deserialization.
+- **Single authority:** Python types, tool schemas and validation share one contract.
+- **Numerically verified:** preserve SECS reference results and independently verify MolDeTr preparation.
+- **Easy to adopt:** a versioned installable package, small public API, focused dependencies and runnable examples.
+- **Honest coverage:** document tested formats and processing variants separately from unqualified capabilities.
