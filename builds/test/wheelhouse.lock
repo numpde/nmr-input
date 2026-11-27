@@ -1,0 +1,114 @@
+{
+  "metadata": {
+    "0d8163f43acde9a73c2a33605353a4f1bc4798745a8b1d73183b28e5b435ae28": "6002f29765e5bc1a3be4a1b92ed56b64968a0fecba73e7f81cd536d0c40f4fa3",
+    "51a52592b3b99e102b609654876bd65f19f999935166d1352678931132b0c670": "3ef2975718dd31cabdd5829455e9b868ca14dbf79ed8fed2de0af4e87347006e",
+    "6be95b735c428ba27badf39e92078133d3a505f872d0a31467ba577d73c57676": "7a6493aa887af138f80d16ee5f31e490aeb7a7734eac33c304becbd6cdc71d72",
+    "6e698b07cd71d12034664a3414ce0bb7bf5cd87cf750b03e33e439fb31dc13bd": "dbecdc753e32300c6318a6806cbe5f79c09bd693c33c93b4ab7bf3d476afbb5e",
+    "72d1717fd3b5e6ec747327ce9bda32d5463f472c9dce9f54499e81fbd50245a1": "a54602d0aa61fb25ac030b1d7b0faf0c8cfec508290d4d824198d6b43647ec1b",
+    "78cb2c6865a35ab8ff8b75fd122f6033b92a62c82801110e48ddd6c936a45d91": "8fc07146cab33ef7582361dab6eac596d340b03ec648f18217da7894f73838c8"
+  },
+  "resolution": {
+    "created-by": "uv",
+    "lock-version": "1.0",
+    "packages": [
+      {
+        "index": "https://pypi.org/simple",
+        "name": "nmrglue",
+        "version": "0.11",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "6e698b07cd71d12034664a3414ce0bb7bf5cd87cf750b03e33e439fb31dc13bd"
+            },
+            "name": "nmrglue-0.11-py2.py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/cb/e4/79b679185d83a7b2513997203afd6c23359063d97738968f51d34e3ee9c8/nmrglue-0.11-py2.py3-none-any.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "name": "numpy",
+        "version": "2.3.5",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "0d8163f43acde9a73c2a33605353a4f1bc4798745a8b1d73183b28e5b435ae28"
+            },
+            "name": "numpy-2.3.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/b6/23/2a1b231b8ff672b4c450dac27164a8b2ca7d9b7144f9c02d2396518352eb/numpy-2.3.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "name": "pillow",
+        "version": "12.3.0",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "78cb2c6865a35ab8ff8b75fd122f6033b92a62c82801110e48ddd6c936a45d91"
+            },
+            "name": "pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/84/21/a35af28dcc61f37ed850a2d64c65c701321dfbf25085e469d5559360cbbf/pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "name": "rdkit",
+        "version": "2025.9.6",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "6be95b735c428ba27badf39e92078133d3a505f872d0a31467ba577d73c57676"
+            },
+            "name": "rdkit-2025.9.6-cp312-cp312-manylinux_2_28_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/43/8c/42dde9df1a665e3589eeeaea463b11ec89c9d0c0e82db22d8128e3e14490/rdkit-2025.9.6-cp312-cp312-manylinux_2_28_x86_64.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "name": "scipy",
+        "version": "1.16.3",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "72d1717fd3b5e6ec747327ce9bda32d5463f472c9dce9f54499e81fbd50245a1"
+            },
+            "name": "scipy-1.16.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+            "url": "https://files.pythonhosted.org/packages/79/2e/415119c9ab3e62249e18c2b082c07aff907a273741b3f8160414b0e9193c/scipy-1.16.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+          }
+        ]
+      },
+      {
+        "index": "https://pypi.org/simple",
+        "name": "setuptools",
+        "version": "84.0.0",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "51a52592b3b99e102b609654876bd65f19f999935166d1352678931132b0c670"
+            },
+            "name": "setuptools-84.0.0-py3-none-any.whl",
+            "url": "https://files.pythonhosted.org/packages/95/9c/c510029fc6ef33a6275cd2c5d3cecd6613dfd6aa401d57c54f1c18852ccf/setuptools-84.0.0-py3-none-any.whl"
+          }
+        ]
+      }
+    ],
+    "requires-python": ">=3.12.16"
+  },
+  "target": {
+    "abi": "cpython-312-x86_64-linux-gnu",
+    "implementation_name": "cpython",
+    "implementation_version": "3.12.16",
+    "os_name": "posix",
+    "platform_machine": "x86_64",
+    "platform_python_implementation": "CPython",
+    "platform_system": "Linux",
+    "python_full_version": "3.12.16",
+    "python_version": "3.12",
+    "sys_platform": "linux"
+  },
+  "wheelhouse-lock": 1
+}

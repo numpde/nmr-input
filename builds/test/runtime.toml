@@ -1,0 +1,7 @@
+# Keep the Python ABI and scientific dependency versions used by the SECS input tests.
+image = "docker.io/library/python:3.12.16-slim-bookworm@sha256:623674a14ef93d052bb9b0de4dbf5f28eb578a35263838941cc8aa43213c1487"
+
+[wheelhouse]
+name = "wheelhouse-0.2.0.pyz"
+url = "https://github.com/numpde/wheelhouse/releases/download/v0.2.0/wheelhouse.pyz"
+sha256 = "b9730fd1dd9668e98f55a952e64328f193b5d2ca6d203fc1c150332fc672e90a"
