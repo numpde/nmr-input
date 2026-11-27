@@ -14,7 +14,7 @@ import tempfile
 import tomllib
 import zipfile
 
-from infrastructure.container import ROOT, command, run_package
+from infrastructure.container import ROOT, command, docker_endpoint, run_package
 from infrastructure.operator import InputError, choose
 
 
@@ -72,6 +72,7 @@ def check_derived(artifacts, version, repo):
         wheel.name + '.metadata': metadata,
         f'nmr_input-{version}-simple.html': listing_bytes(wheel, version, repo, metadata),
         'qualification.lock': (ROOT / 'builds/package/wheelhouse.lock').read_bytes(),
+        'compatibility.lock': (ROOT / 'builds/package-py313/wheelhouse.lock').read_bytes(),
     }
     for name, contents in expected.items():
         if (artifacts / name).read_bytes() != contents:
@@ -90,6 +91,8 @@ def build(*, release=False):
             raise InputError(f'Commit one authored notes/NNN_release_{tag}.md before preparing this release.')
         note = notes[0].read_bytes()
     output = empty_output()
+    endpoint = docker_endpoint()
+    pool = Path(choose('WHEELHOUSE')).expanduser().resolve(strict=True)
     scratch_root = ROOT / 'tmp/build'
     scratch_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='run-', dir=scratch_root) as temporary:
@@ -104,7 +107,7 @@ def build(*, release=False):
                 archive.extractall(source, filter='data')
         bundle = temporary / 'artifacts.tar'
         with bundle.open('wb') as stream, (output / 'qualification.log').open('wb') as log:
-            status = run_package('build', source=source, archive=stream, log=log)
+            status = run_package('build', source=source, archive=stream, log=log, endpoint=endpoint, pool=pool)
         if status:
             raise InputError(f'Package qualification failed (exit {status}); see {output / "qualification.log"}.')
         artifacts = output / 'artifacts'
@@ -115,13 +118,20 @@ def build(*, release=False):
             if {item.name for item in members} != expected or len(members) != 2 or not all(item.isfile() for item in members):
                 raise InputError('Build returned an unexpected artifact set; qualification log retained.')
             archive.extractall(artifacts, filter='data')
+        with (output / 'qualification.log').open('ab') as log:
+            status = run_package('qualify', source=source, candidate=artifacts, profile='package-py313',
+                                 log=log, endpoint=endpoint, pool=pool)
+        if status:
+            raise InputError(f'Python 3.13 qualification failed; see {output / "qualification.log"}.')
         wheel = artifacts / f'nmr_input-{version}-py3-none-any.whl'
         with zipfile.ZipFile(wheel) as archive:
             metadata = archive.read(f'nmr_input-{version}.dist-info/METADATA')
         (artifacts / (wheel.name + '.metadata')).write_bytes(metadata)
         shutil.copyfile(ROOT / 'builds/package/wheelhouse.lock', artifacts / 'qualification.lock')
+        shutil.copyfile(ROOT / 'builds/package-py313/wheelhouse.lock', artifacts / 'compatibility.lock')
         record = {'version': version, 'source_revision': revision, 'release': release,
-                  'runtime': tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text())}
+                  'runtime': tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text()),
+                  'compatibility_runtime': tomllib.loads((ROOT / 'builds/package-py313/runtime.toml').read_text())}
         if release:
             record['repository'] = repo
             (artifacts / f'nmr_input-{version}-simple.html').write_bytes(listing_bytes(wheel, version, repo, metadata))
@@ -146,7 +156,7 @@ def publish():
         hashes = json.loads((prepared / 'sha256.json').read_text())
         names = {f'nmr_input-{version}-py3-none-any.whl', f'nmr_input-{version}.tar.gz',
                  f'nmr_input-{version}-py3-none-any.whl.metadata',
-                 f'nmr_input-{version}-simple.html', 'qualification.lock', 'release.json'}
+                 f'nmr_input-{version}-simple.html', 'qualification.lock', 'compatibility.lock', 'release.json'}
         expected_paths = {'artifacts/' + name for name in names} | {'qualification.log', 'release-notes.md'}
         if set(hashes) != expected_paths:
             raise InputError('Prepared release has an incomplete or unexpected file inventory.')
@@ -173,6 +183,8 @@ def publish():
             raise InputError('Candidate does not describe a qualified release of the current commit and repository.')
         if record.get('runtime') != tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text()):
             raise InputError('Candidate runtime differs from the committed build environment.')
+        if record.get('compatibility_runtime') != tomllib.loads((ROOT / 'builds/package-py313/runtime.toml').read_text()):
+            raise InputError('Candidate compatibility runtime differs from the committed build environment.')
         check_derived(snapshot / 'artifacts', version, repo)
         notes, = (ROOT / 'notes').glob(f'[0-9][0-9][0-9]_release_{tag}.md')
         if notes.read_bytes() != (snapshot / 'release-notes.md').read_bytes():

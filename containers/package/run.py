@@ -36,9 +36,14 @@ def main():
     shutil.copytree('/work/src', source / 'src')
     artifacts = Path('/tmp/artifacts')
     artifacts.mkdir()
-    # Call the pinned backend directly; no dependency resolution or frontend bootstrap.
-    run([python, '-c', 'from setuptools.build_meta import build_wheel, build_sdist; '
-         'build_wheel("/tmp/artifacts"); build_sdist("/tmp/artifacts")'], cwd=source)
+    if Path('/candidate').exists():
+        for path in Path('/candidate').iterdir():
+            if path.name.endswith(('.whl', '.tar.gz')):
+                shutil.copyfile(path, artifacts / path.name)
+    else:
+        # Call the pinned backend directly; no dependency resolution or frontend bootstrap.
+        run([python, '-c', 'from setuptools.build_meta import build_wheel, build_sdist; '
+             'build_wheel("/tmp/artifacts"); build_sdist("/tmp/artifacts")'], cwd=source)
     wheel, = artifacts.glob('*.whl')
     sdist, = artifacts.glob('*.tar.gz')
     run([*pip, 'install', '--no-index', '--no-deps', str(wheel)])
@@ -70,7 +75,7 @@ def main():
     print('Qualified wheel, lightweight contracts, and source rebuild.', file=sys.stderr)
     for path in sorted(artifacts.iterdir()):
         print(f'QUALIFIED_SHA256 {hashlib.sha256(path.read_bytes()).hexdigest()} {path.name}', file=sys.stderr)
-    if sys.argv[1] != 'test':
+    if sys.argv[1] == 'build':
         with tarfile.open(fileobj=sys.stdout.buffer, mode='w|') as archive:
             for path in sorted(artifacts.iterdir()):
                 archive.add(path, arcname=path.name)

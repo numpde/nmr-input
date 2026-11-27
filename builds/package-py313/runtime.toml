@@ -1,0 +1,7 @@
+# Qualify the scientific baseline used by the MolDeTr CPU worker.
+image = "docker.io/library/python:3.13.18-slim-bookworm@sha256:a5a7017efc5969e00ae2b91c8eb0631049a569652aa4ffc4501769049ae45c72"
+
+[wheelhouse]
+name = "wheelhouse-0.2.0.pyz"
+url = "https://github.com/numpde/wheelhouse/releases/download/v0.2.0/wheelhouse.pyz"
+sha256 = "b9730fd1dd9668e98f55a952e64328f193b5d2ca6d203fc1c150332fc672e90a"

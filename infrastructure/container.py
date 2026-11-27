@@ -66,10 +66,11 @@ def mount(source, destination):
     return ['--mount', f'type=bind,src={source},dst={destination},readonly']
 
 
-def run_package(lane="test", *, source=ROOT, archive=None, log=None):
-    config = tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text())
-    endpoint = docker_endpoint()
-    pool = Path(choose('WHEELHOUSE')).expanduser().resolve(strict=True)
+def run_package(lane="test", *, source=ROOT, archive=None, log=None, profile="package", candidate=None,
+                endpoint=None, pool=None):
+    config = tomllib.loads((ROOT / 'builds' / profile / 'runtime.toml').read_text())
+    endpoint = endpoint or docker_endpoint()
+    pool = Path(pool if pool is not None else choose('WHEELHOUSE')).expanduser().resolve(strict=True)
     if not pool.is_dir():
         raise InputError(f'WHEELHOUSE={str(pool)!r} must be a directory.')
     tool = pool / config['wheelhouse']['name']
@@ -100,10 +101,12 @@ def run_package(lane="test", *, source=ROOT, archive=None, log=None):
             (source / 'src', '/work/src'), (source / 'tests', '/work/tests'),
             (source / 'pyproject.toml', '/work/pyproject.toml'),
             (ROOT / 'containers/package/run.py', '/run_package.py'),
-            (ROOT / 'builds/package/wheelhouse.lock', '/wheelhouse.lock'),
+            (ROOT / 'builds' / profile / 'wheelhouse.lock', '/wheelhouse.lock'),
             (tool, '/wheelhouse.pyz'), (pool, '/wheels'),
         ]:
             args += mount(source, destination)
+        if candidate is not None:
+            args += mount(candidate, '/candidate')
         if (source / 'README.md').exists():
             args += mount(source / 'README.md', '/work/README.md')
         args += ['--entrypoint', 'python', config['image'], '-B', '/run_package.py', lane]

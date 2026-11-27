@@ -21,7 +21,7 @@ class PublicationTests(unittest.TestCase):
         assets.mkdir(parents=True)
         names = ['nmr_input-0.1.0-py3-none-any.whl', 'nmr_input-0.1.0.tar.gz',
                  'nmr_input-0.1.0-py3-none-any.whl.metadata', 'nmr_input-0.1.0-simple.html',
-                 'qualification.lock']
+                 'qualification.lock', 'compatibility.lock']
         for name in names:
             (assets / name).write_bytes(name.encode())
         wheel = assets / names[0]
@@ -32,8 +32,11 @@ class PublicationTests(unittest.TestCase):
         (root / 'builds/package').mkdir(parents=True)
         (root / 'builds/package/wheelhouse.lock').write_bytes((assets / 'qualification.lock').read_bytes())
         (root / 'builds/package/runtime.toml').write_text('image="pinned"\n')
+        (root / 'builds/package-py313').mkdir()
+        (root / 'builds/package-py313/wheelhouse.lock').write_bytes((assets / 'compatibility.lock').read_bytes())
+        (root / 'builds/package-py313/runtime.toml').write_text('image="pinned313"\n')
         (assets / 'release.json').write_text(json.dumps({'version': '0.1.0', 'release': True,
-                'source_revision': 'a' * 40, 'repository': 'owner/nmr-input', 'runtime': {'image': 'pinned'}}))
+                'source_revision': 'a' * 40, 'repository': 'owner/nmr-input', 'runtime': {'image': 'pinned'}, 'compatibility_runtime': {'image': 'pinned313'}}))
         (candidate / 'release-notes.md').write_text('Initial release.\n')
         (candidate / 'qualification.log').write_text(''.join(
             f'QUALIFIED_SHA256 {release.digest(assets / name)} {name}\n' for name in names[:2]))
