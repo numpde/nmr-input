@@ -64,6 +64,30 @@ consumers can pin that listing's Git revision with Wheelhouse.
 Fixture licences are recorded under their source directories. They do not imply
 a licence grant for this package's code.
 
+## Consumer installation
+
+Consumers declare the released wheel and its SHA-256 in their own Wheelhouse
+project, following the SDK and ANTLR dependencies in ChefNMR2:
+
+```toml
+[project]
+dependencies = ["nmr-input[scientific]==0.1.0"]
+
+[tool.wheelhouse.sources]
+nmr-input = {wheel = "https://github.com/numpde/nmr-input/releases/download/v0.1.0/nmr_input-0.1.0-py3-none-any.whl", sha256 = "<qualified wheel SHA-256>"}
+```
+
+Run the consumer's existing acquisition lane to populate its selected wheel
+pool, then build offline. The pool is a cache: the declaration and lock contain
+the remote artifact identity. Consumers do not need this repository, its test
+fixtures, a source build or a manually copied wheel. The generated simple
+listing is also available for consumers that select through a commit-pinned
+package page.
+
+Private candidate wheels are for pre-release qualification. Activate consumer
+release pins only after the release has been published and downloaded bytes
+have been verified.
+
 ## Scientific API
 
 Use `SourceAccess` for already acquired, immutable bytes and `InputSession` for
