@@ -12,7 +12,7 @@ class InputError(ValueError):
     """An operator choice is missing, cancelled or invalid."""
 
 
-def ask(name, *, choices=()):
+def ask(name, *, choices=(), guidance=None):
     """Read a numbered choice or a literal value without consuming piped stdin."""
     try:
         terminal = io.TextIOWrapper(io.FileIO('/dev/tty', 'r+'), encoding='utf-8',
@@ -22,6 +22,8 @@ def ask(name, *, choices=()):
             f'Supply {name}=<value> on the make command line; no terminal is available.'
         ) from error
     with terminal:
+        if guidance:
+            print(guidance, file=terminal)
         if choices:
             print(f'Select {name}:', file=terminal)
             for number, (value, description) in enumerate(choices, 1):
@@ -48,6 +50,6 @@ def explicit(name):
     return value
 
 
-def choose(name, *, choices=()):
+def choose(name, *, choices=(), guidance=None):
     supplied = explicit(name)
-    return supplied if supplied is not None else ask(name, choices=choices)
+    return supplied if supplied is not None else ask(name, choices=choices, guidance=guidance)

@@ -2,6 +2,7 @@
 
 import zipfile
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -47,7 +48,8 @@ class PublicationTests(unittest.TestCase):
 
     def publish(self, root, candidate, command):
         with patch.object(release, 'ROOT', root), \
-             patch.object(release, 'choose', side_effect=lambda name: str(candidate) if name == 'ARTIFACTS' else 'v0.1.0'), \
+             patch.dict(os.environ, {'NMR_INPUT_TAG': 'v0.1.0'}), \
+             patch.object(release, 'choose', side_effect=lambda name, **kwargs: str(candidate) if name == 'ARTIFACTS' else 'v0.1.0'), \
              patch.object(release, 'clean_revision', return_value='a' * 40), \
              patch.object(release, 'repository', return_value='owner/nmr-input'), \
              patch.object(release, 'command', side_effect=command):

@@ -15,7 +15,7 @@ import tomllib
 import zipfile
 
 from infrastructure.container import ROOT, command, docker_endpoint, run_package
-from infrastructure.operator import InputError, choose
+from infrastructure.operator import InputError, choose, explicit
 
 
 def digest(path):
@@ -44,7 +44,12 @@ def empty_output():
 
 
 def tag_for(version):
-    tag = choose('TAG')
+    guidance = None
+    if explicit('TAG') is None:
+        tags = git('tag', '--list', '--sort=-version:refname').splitlines()
+        last = next((tag for tag in tags if re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag)), None)
+        guidance = f'Last release tag (local): {last or "none"}'
+    tag = choose('TAG', choices=[('v' + version, 'New release (pyproject.toml)')], guidance=guidance)
     if not re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag) or tag != 'v' + version:
         raise InputError(f'TAG must match the package version: v{version}.')
     return tag
