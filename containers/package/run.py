@@ -31,8 +31,9 @@ def main():
     source = Path('/tmp/package')
     source.mkdir()
     shutil.copyfile('/work/pyproject.toml', source / 'pyproject.toml')
-    if Path('/work/README.md').exists():
-        shutil.copyfile('/work/README.md', source / 'README.md')
+    for name in ('README.md', 'LICENSE'):
+        if Path('/work', name).exists():
+            shutil.copyfile(Path('/work', name), source / name)
     shutil.copytree('/work/src', source / 'src')
     artifacts = Path('/tmp/artifacts')
     artifacts.mkdir()

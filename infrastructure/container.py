@@ -97,18 +97,19 @@ def run_package(lane="test", *, source=ROOT, archive=None, log=None, profile="pa
                 '--tmpfs', '/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777',
                 '--env', 'PYTHONDONTWRITEBYTECODE=1', '--env', 'HOME=/tmp',
                 '--env', 'OPENBLAS_NUM_THREADS=1', '--workdir', '/work']
-        for source, destination in [
+        for input_path, destination in [
             (source / 'src', '/work/src'), (source / 'tests', '/work/tests'),
             (source / 'pyproject.toml', '/work/pyproject.toml'),
             (ROOT / 'containers/package/run.py', '/run_package.py'),
             (ROOT / 'builds' / profile / 'wheelhouse.lock', '/wheelhouse.lock'),
             (tool, '/wheelhouse.pyz'), (pool, '/wheels'),
         ]:
-            args += mount(source, destination)
+            args += mount(input_path, destination)
         if candidate is not None:
             args += mount(candidate, '/candidate')
-        if (source / 'README.md').exists():
-            args += mount(source / 'README.md', '/work/README.md')
+        for name in ('README.md', 'LICENSE'):
+            if (source / name).exists():
+                args += mount(source / name, '/work/' + name)
         args += ['--entrypoint', 'python', config['image'], '-B', '/run_package.py', lane]
         return run_container(docker, args, client, stdout=archive, stderr=log)
 
