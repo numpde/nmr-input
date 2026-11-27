@@ -6,3 +6,18 @@ endif
 ifeq ($(origin WHEELHOUSE),command line)
 override export NMR_INPUT_WHEELHOUSE := $(value WHEELHOUSE)
 endif
+
+unexport OUTPUT NMR_INPUT_OUTPUT
+ifeq ($(origin OUTPUT),command line)
+override export NMR_INPUT_OUTPUT := $(value OUTPUT)
+endif
+
+unexport TAG NMR_INPUT_TAG
+ifeq ($(origin TAG),command line)
+override export NMR_INPUT_TAG := $(value TAG)
+endif
+
+unexport ARTIFACTS NMR_INPUT_ARTIFACTS
+ifeq ($(origin ARTIFACTS),command line)
+override export NMR_INPUT_ARTIFACTS := $(value ARTIFACTS)
+endif

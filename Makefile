@@ -5,6 +5,8 @@ override REPOSITORY_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 
 include $(REPOSITORY_ROOT)/make/config.mk
 include $(REPOSITORY_ROOT)/make/test.mk
+include $(REPOSITORY_ROOT)/make/build.mk
+include $(REPOSITORY_ROOT)/make/release.mk
 
 .PHONY: help
 help: ## Show available commands without prompting or contacting Docker.

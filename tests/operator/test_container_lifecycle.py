@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from infrastructure.testing import run_container
+from infrastructure.container import run_container
 
 
 class ContainerLifecycleTests(unittest.TestCase):
@@ -22,11 +22,11 @@ class ContainerLifecycleTests(unittest.TestCase):
                     raise KeyboardInterrupt()
                 return SimpleNamespace(stdout=identity + '\n')
 
-            with patch('infrastructure.testing.command', side_effect=command):
+            with patch('infrastructure.container.command', side_effect=command):
                 with self.assertRaises(KeyboardInterrupt):
                     run_container(['docker'], ['image'], Path(directory))
-            self.assertIn('name=^/nmr-input-test-' + Path(directory).name + '$', calls[1])
-            self.assertIn('label=org.nmr-input.test-run=' + Path(directory).name, calls[1])
+            self.assertIn('name=^/nmr-input-' + Path(directory).parent.name + '-' + Path(directory).name + '$', calls[1])
+            self.assertIn('label=org.nmr-input.run=' + Path(directory).name, calls[1])
             self.assertEqual(calls[2], ['docker', 'rm', '--force', identity])
 
     def test_cleanup_failure_does_not_replace_the_test_failure(self):
@@ -42,7 +42,7 @@ class ContainerLifecycleTests(unittest.TestCase):
                     raise primary
                 raise subprocess.CalledProcessError(2, args)
 
-            with patch('infrastructure.testing.command', side_effect=command):
+            with patch('infrastructure.container.command', side_effect=command):
                 with self.assertRaises(subprocess.CalledProcessError) as caught:
                     run_container(['docker'], ['image'], directory)
             self.assertIs(caught.exception, primary)
