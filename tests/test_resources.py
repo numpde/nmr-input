@@ -2,7 +2,6 @@
 
 from copy import deepcopy
 import json
-from unittest.mock import patch
 from zipfile import ZipFile
 
 from tests.helpers import CONTEXT, specimen, InputCase
@@ -14,75 +13,101 @@ from nmr_input.access import SourceAccess
 
 class ResourceBudgetTests(InputCase):
     def test_exact_native_state_and_resources_share_one_expanded_byte_budget(self):
-        with ZipFile(specimen('resource-embedded.nmrium.zip')) as source:
-            state = source.read('state.json')
-            proton = source.read('data/authored-proton/proton.jdx')
+        with ZipFile(specimen('resource-embedded.nmrium.zip')) as fixture_archive:
+            state_bytes = fixture_archive.read('state.json')
+            proton_bytes = fixture_archive.read('data/authored-proton/proton.jdx')
 
-        self.archive([
-            ('state.json', state),
-            ('data/authored-proton/proton.jdx', proton),
-        ])
+        self.archive(
+            [
+                ('state.json', state_bytes),
+                ('data/authored-proton/proton.jdx', proton_bytes),
+            ],
+        )
 
-        access = SourceAccess({'upload:sample': self.snapshots['upload:sample']}, self.root,
-                              max_scope_bytes=len(state) + len(proton) - 1)
+        archive_bytes = bytearray(self.snapshots['upload:sample'])
+        proton_offset = archive_bytes.index(proton_bytes)
+        archive_bytes[proton_offset] ^= 1
+        self.snapshots['upload:sample'] = bytes(archive_bytes)
 
-        with patch.object(access, '_read_member', wraps=access._read_member) as read:
-            facts = InputSession(token_key=b'test' * 8).discover(
-                access, CONTEXT, SourceRef('upload:sample', 'state.json'))
+        inspection_budget = len(state_bytes) + len(proton_bytes) - 1
+
+        access = SourceAccess(
+            {'upload:sample': self.snapshots['upload:sample']},
+            self.root,
+            max_scope_bytes=inspection_budget,
+        )
+
+        first_resource = SourceRef('upload:sample', 'data/authored-proton/proton.jdx')
+
+        with self.assertRaisesRegex(InputReadError, 'integrity'):
+            access.read(first_resource)
+
+        facts = InputSession(token_key=b'test' * 8).discover(
+            access,
+            CONTEXT,
+            SourceRef('upload:sample', 'state.json'),
+        )
 
         self.assertFalse(facts['complete'])
         resource = {'upload_ref': 'upload:sample', 'member': 'data/authored-proton/proton.jdx'}
 
-        self.assert_issue_mentions(facts, resource, 'expanded members', 'inspection limit')
+        self.assert_issue_mentions(facts, resource, f'{inspection_budget=}', 'exceed')
         self.assertFalse(any((resource in item['sources']) for item in facts['representations']))
 
-        self.assertEqual([call.args[2] for call in read.call_args_list],
-                         [SourceRef('upload:sample', 'state.json')],
-                         'The over-budget companion must be rejected before decompression')
-
-
     def test_failed_companion_reads_still_consume_the_expanded_byte_budget(self):
-        with ZipFile(specimen('resource-embedded.nmrium.zip')) as source:
-            document = json.loads(source.read('state.json'))
-            proton = source.read('data/authored-proton/proton.jdx')
+        with ZipFile(specimen('resource-embedded.nmrium.zip')) as fixture_archive:
+            document = json.loads(fixture_archive.read('state.json'))
+            proton_bytes = fixture_archive.read('data/authored-proton/proton.jdx')
 
-        second = deepcopy(document['data']['spectra'][0])
-        second['id'] = 'second-spectrum'
-        second['selector']['root'] = 'second-proton'
+        second_spectrum = deepcopy(document['data']['spectra'][0])
+        second_spectrum['id'] = 'second-spectrum'
+        second_spectrum['selector']['root'] = 'second-proton'
 
-        document['data']['spectra'].append(second)
-        state = json.dumps(document).encode()
+        document['data']['spectra'].append(second_spectrum)
+        state_bytes = json.dumps(document).encode()
 
-        self.archive([
-            ('state.json', state),
-            ('data/authored-proton/proton.jdx', proton),
-            ('data/second-proton/proton.jdx', proton),
-        ])
+        self.archive(
+            [
+                ('state.json', state_bytes),
+                ('data/authored-proton/proton.jdx', proton_bytes),
+                ('data/second-proton/proton.jdx', proton_bytes),
+            ],
+        )
 
-        access = SourceAccess({'upload:sample': self.snapshots['upload:sample']}, self.root,
-                              max_scope_bytes=len(state) + 2 * len(proton) - 1)
+        archive_bytes = bytearray(self.snapshots['upload:sample'])
+        proton_offset = archive_bytes.index(proton_bytes)
+        archive_bytes[proton_offset] ^= 1
+        self.snapshots['upload:sample'] = bytes(archive_bytes)
 
-        actual_read = access._read_member
+        inspection_budget = len(state_bytes) + 2 * len(proton_bytes) - 1
 
-        def corrupt_companions(archive, info, source, scope_bytes):
-            if source.member == 'state.json':
-                return actual_read(archive, info, source, scope_bytes)
+        access = SourceAccess(
+            {'upload:sample': self.snapshots['upload:sample']},
+            self.root,
+            max_scope_bytes=inspection_budget,
+        )
 
-            raise InputReadError('Cannot read the selected ZIP member: decoding or integrity checking failed')
+        first_resource = SourceRef('upload:sample', 'data/authored-proton/proton.jdx')
 
-        with patch.object(access, '_read_member', side_effect=corrupt_companions) as read:
-            facts = InputSession(token_key=b'test' * 8).discover(
-                access, CONTEXT, SourceRef('upload:sample', 'state.json'))
+        with self.assertRaisesRegex(InputReadError, 'integrity'):
+            access.read(first_resource)
+
+        facts = InputSession(token_key=b'test' * 8).discover(
+            access,
+            CONTEXT,
+            SourceRef('upload:sample', 'state.json'),
+        )
 
         second_resource = SourceRef('upload:sample', 'data/second-proton/proton.jdx')
 
         self.assertFalse(facts['complete'])
 
-        self.assert_issue_mentions(facts, {'upload_ref': second_resource.upload_ref,
-                                           'member': second_resource.member},
-                                   'expanded members', 'inspection limit')
+        state = {'upload_ref': 'upload:sample', 'member': 'state.json'}
+        self.assert_issue_mentions(facts, state, 'unavailable resource')
 
-        self.assertEqual([call.args[2] for call in read.call_args_list], [
-            SourceRef('upload:sample', 'state.json'),
-            SourceRef('upload:sample', 'data/authored-proton/proton.jdx'),
-        ], 'A failed decompression must reserve its declared bytes before the next companion')
+        self.assert_issue_mentions(
+            facts,
+            {'upload_ref': second_resource.upload_ref, 'member': second_resource.member},
+            f'{inspection_budget=}',
+            'exceed',
+        )

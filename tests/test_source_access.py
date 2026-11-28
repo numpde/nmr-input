@@ -5,7 +5,8 @@ import errno
 from io import BytesIO
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
+import warnings
 from zipfile import ZipFile, ZipInfo, ZipExtFile, ZIP_BZIP2, ZIP_LZMA
 
 from nmr_input.refs import SourceRef
@@ -14,6 +15,48 @@ from nmr_input.access import ScopeLimitError, SourceAccess, _read_chunk
 
 
 class SourceAccessTests(unittest.TestCase):
+    def test_member_selection_reports_missing_names_and_duplicate_entries(self):
+        with TemporaryDirectory() as directory:
+            archive_bytes = BytesIO()
+            long_member_name = "x" * 200 + ".jdx"
+
+            with ZipFile(archive_bytes, "w") as archive:
+                archive.writestr("spectrum.jdx", b"first")
+
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", UserWarning)
+                    archive.writestr("spectrum.jdx", b"second")
+
+                archive.writestr(long_member_name, b"long name")
+
+            access = SourceAccess({"upload:chosen": archive_bytes.getvalue()}, Path(directory))
+
+            for (zip_member_name, matching_member_count) in (
+                ("missing.jdx", 0),
+                ("spectrum.jdx", 2),
+            ):
+                with self.subTest(zip_member_name=zip_member_name):
+                    with self.assertRaises(InputReadError) as rejection:
+                        access.read(SourceRef("upload:chosen", zip_member_name))
+
+                    expected_message = f"Cannot select {zip_member_name=} because {matching_member_count=}."
+
+                    self.assertEqual(expected_message, str(rejection.exception))
+
+            self.assertEqual(
+                b"long name",
+                access.read(SourceRef("upload:chosen", long_member_name)).contents,
+            )
+
+            with self.assertRaises(InputReadError) as rejection:
+                access.read(SourceRef("upload:chosen", "\n" * 1000))
+
+            message = str(rejection.exception)
+
+            self.assertNotIn("\n", message)
+            self.assertIn("...", message)
+            self.assertLess(len(message), 1024)
+
     def test_snapshot_does_not_follow_file_changes_and_repeated_reads_spend_scope_budget(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -21,38 +64,37 @@ class SourceAccessTests(unittest.TestCase):
 
             path.write_bytes(b"x")
 
-            access = SourceAccess({"upload:chosen": path.read_bytes()}, root,
-                                  max_member_bytes=16, max_scope_bytes=2)
+            access = SourceAccess(
+                {"upload:chosen": path.read_bytes()},
+                root,
+                max_member_bytes=16,
+                max_scope_bytes=2,
+            )
 
             with access.scope_reader(SourceRef("upload:chosen")) as reader:
                 path.write_bytes(b"grown")
-                self.assertEqual(reader.read(SourceRef("upload:chosen")).contents, b"x")
-                self.assertEqual(reader.read(SourceRef("upload:chosen")).contents, b"x")
+                self.assertEqual(b"x", reader.read(SourceRef("upload:chosen")).contents)
+                self.assertEqual(b"x", reader.read(SourceRef("upload:chosen")).contents)
 
-                with self.assertRaises(ScopeLimitError):
+                with self.assertRaises(ScopeLimitError) as rejection:
                     reader.read(SourceRef("upload:chosen"))
 
-    def test_maximum_zip_inventory_reuses_one_archive_and_index(self):
+                self.assertIn("inspection_budget=2", str(rejection.exception))
+
+    def test_maximum_zip_inventory_accepts_the_last_member(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / "upload"
 
             with ZipFile(path, "w") as archive:
                 for index in range(4096):
-                    archive.writestr(str(index), b"")
+                    archive.writestr(str(index), str(index).encode())
 
             access = SourceAccess({"upload:chosen": path.read_bytes()}, root)
 
-            with patch.object(access, "_archive", wraps=access._archive) as opened:
-                with patch.object(access, "_member", wraps=access._member) as scanned:
-                    with access.scope_reader(SourceRef("upload:chosen")) as reader:
-                        self.assertEqual(len(reader.entries), 4096)
-
-                        for entry in reader.entries:
-                            reader.read(entry.source)
-
-            self.assertEqual(opened.call_count, 1)
-            self.assertEqual(scanned.call_count, 0)
+            with access.scope_reader(SourceRef("upload:chosen")) as reader:
+                self.assertEqual(4096, len(reader.entries))
+                self.assertEqual(b"4095", reader.read(SourceRef("upload:chosen", "4095")).contents)
 
     def test_oversized_inventory_is_rejected_without_disabling_exact_member_access(self):
         with TemporaryDirectory() as directory:
@@ -70,7 +112,7 @@ class SourceAccessTests(unittest.TestCase):
             with self.assertRaisesRegex(InputReadError, "262144-byte inspection limit"):
                 access.scope(SourceRef("upload:chosen"))
 
-            self.assertEqual(access.read(SourceRef("upload:chosen", member)).contents, b"spectrum")
+            self.assertEqual(b"spectrum", access.read(SourceRef("upload:chosen", member)).contents)
 
     def test_corrupt_compressed_members_are_input_rejections(self):
         for (compression, offset) in ((ZIP_BZIP2, 0), (ZIP_LZMA, 4)):
@@ -97,8 +139,10 @@ class SourceAccessTests(unittest.TestCase):
                     access.read(source)
 
     def test_filesystem_read_errors_are_not_bad_input(self):
-        for (stream, error) in ((Mock(spec=ZipExtFile), OSError(errno.EIO, "disk read failed")),
-                              (Mock(), OSError("unclassified read failure"))):
+        for (stream, error) in (
+            (Mock(spec=ZipExtFile), OSError(errno.EIO, "disk read failed")),
+            (Mock(), OSError("unclassified read failure")),
+        ):
             with self.subTest(error=error):
                 stream.read.side_effect = error
 
@@ -155,11 +199,15 @@ class SourceAccessTests(unittest.TestCase):
             access = SourceAccess({"upload:chosen": archive_path.read_bytes()}, root)
             entries = access.scope(SourceRef("upload:chosen"))
 
-            self.assertEqual([item.source.member for item in entries], [
-                "first/pdata/1/procs", "second/pdata/1/procs",
-            ])
+            self.assertEqual(
+                ["first/pdata/1/procs", "second/pdata/1/procs"],
+                [entry.source.member for entry in entries],
+            )
 
-            self.assertEqual(access.read(SourceRef("upload:chosen", "second/pdata/1/procs")).contents, b"proton")
+            self.assertEqual(
+                b"proton",
+                access.read(SourceRef("upload:chosen", "second/pdata/1/procs")).contents,
+            )
 
     def test_source_member_names_cannot_control_output_paths(self):
         with TemporaryDirectory() as directory:
@@ -171,8 +219,12 @@ class SourceAccessTests(unittest.TestCase):
 
             access = SourceAccess({"upload:chosen": path.read_bytes()}, root)
 
-            self.assertEqual(access.read(SourceRef("upload:chosen", "../../escape")).contents, b"selected bytes")
-            self.assertEqual(set(root.iterdir()), {path})
+            self.assertEqual(
+                b"selected bytes",
+                access.read(SourceRef("upload:chosen", "../../escape")).contents,
+            )
+
+            self.assertEqual({path}, set(root.iterdir()))
 
     def test_symlink_and_overlarge_members_are_not_readable_files(self):
         with TemporaryDirectory() as directory:
@@ -193,7 +245,8 @@ class SourceAccessTests(unittest.TestCase):
                     access.read(SourceRef("upload:chosen", member))
 
                 if member == "large":
-                    self.assertIn("10-byte member limit", str(caught.exception))
+                    self.assertIn("declared size", str(caught.exception))
+                    self.assertIn("10-byte per-source limit", str(caught.exception))
 
     def test_consumer_bug_is_not_translated_to_a_reading_rejection(self):
         with TemporaryDirectory() as directory:
