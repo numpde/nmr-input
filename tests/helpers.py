@@ -24,6 +24,7 @@ def specimen(name):
 class InputCase(unittest.TestCase):
     def setUp(self):
         workspace = TemporaryDirectory()
+
         self.addCleanup(workspace.cleanup)
         self.root = Path(workspace.name)
         self.snapshots = {}
@@ -32,15 +33,20 @@ class InputCase(unittest.TestCase):
     def upload(self, name, ref='upload:sample', *, contents=None):
         if contents is None:
             contents = (name if isinstance(name, Path) else specimen(name)).read_bytes()
+
         self.snapshots[ref] = contents.encode() if isinstance(contents, str) else contents
+
         return ref
 
     def archive(self, members, ref='upload:sample'):
         contents = BytesIO()
+
         with ZipFile(contents, 'w') as archive:
             for name, data in members:
                 archive.writestr(name, data)
+
         self.snapshots[ref] = contents.getvalue()
+
         return ref
 
     def access(self):
@@ -61,7 +67,9 @@ class InputCase(unittest.TestCase):
 
     def assert_issue_mentions(self, facts, source, *evidence):
         issues = [issue for issue in facts['issues'] if issue['source'] == source]
+
         self.assertTrue(issues, f'No issue was attributed to {source!r}')
+
         self.assertTrue(any(all(term.lower() in issue['reason'].lower() for term in evidence)
                             for issue in issues),
                         f'One attributed issue must name {evidence!r}')
@@ -69,5 +77,7 @@ class InputCase(unittest.TestCase):
     def one(self, facts, kind='spectrum', nucleus='1H'):
         matches = [item for item in facts['representations'] if item['kind'] == kind
                    and (nucleus is None or item['metadata'].get('nucleus') == nucleus)]
+
         self.assertEqual(len(matches), 1, f'Expected one {nucleus} {kind}, found {len(matches)}')
+
         return matches[0]

@@ -11,6 +11,7 @@ from tests.helpers import InputCase
 
 CORPUS = Path(__file__).resolve().parent / 'fixtures/cheminfo-bruker-data-test'
 DATA = CORPUS / 'data'
+
 # Reviewed acquisition/processing declarations, independent of runtime decoding.
 PROCESSED = (
     ('aspirin-1h-processed.zip', (('1/pdata/1', '1H', 32768),)),

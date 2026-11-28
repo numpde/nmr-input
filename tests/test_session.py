@@ -15,15 +15,19 @@ class InputSessionTests(InputCase):
             with self.subTest(name=name):
                 self.upload(name)
                 item, = self.discover()['representations']
+
                 self.assertEqual(item['metadata']['nucleus'], nucleus)
                 decoded = self.decode(item)
+
                 np.testing.assert_array_equal(decoded.spectrum.ppm, np.linspace(10, -2, 257))
                 self.assertEqual(decoded.spectrum.intensities.shape, (257,))
                 self.assertGreater(decoded.spectrum.intensities.max(), 1)
                 self.assertFalse(decoded.from_fid)
                 self.assertFalse(decoded.magnitude)
+
         self.assertFalse(any(name == 'secs_inference' or name.startswith('secs_inference.')
                              for name in sys.modules))
+
         self.assertNotIn('torch', sys.modules)
 
     def test_nmrium_replays_saved_shift_once_without_resampling(self):
@@ -31,11 +35,14 @@ class InputSessionTests(InputCase):
         item, = self.discover()['representations']
         document = json.loads(self.snapshots['upload:sample'])
         data = document['data']['spectra'][0]['data']
+
         def array(values):
             return np.asarray([values[str(i)] for i in range(len(values))]
                               if isinstance(values, dict) else values)
+
         first = self.decode(item).spectrum
         second = self.decode(item).spectrum
+
         np.testing.assert_array_equal(first.ppm, array(data['x']) + 1)
         np.testing.assert_array_equal(first.intensities, array(data['re']))
         np.testing.assert_array_equal(second.ppm, first.ppm)
@@ -44,10 +51,14 @@ class InputSessionTests(InputCase):
         self.upload('proton.jdx')
         proton, = self.discover()['representations']
         expected = self.decode(proton).spectrum
+
         self.upload('resource-embedded.nmrium.zip')
+
         item = next(item for item in self.discover(member='state.json')['representations']
                     if len(item['sources']) == 2)
+
         observed = self.decode(item).spectrum
+
         np.testing.assert_array_equal(observed.ppm, expected.ppm + 1)
         np.testing.assert_array_equal(observed.intensities, expected.intensities)
 
@@ -56,9 +67,12 @@ class InputSessionTests(InputCase):
             with self.subTest(name=name):
                 self.upload(name)
                 item, = self.discover()['representations']
+
                 with self.assertRaisesRegex(InputReadError, 'auto processing'):
                     self.decode(item)
+
                 decoded = self.decode(item, processing='auto')
+
                 self.assertTrue(decoded.from_fid)
                 self.assertIs(decoded.magnitude, magnitude)
                 self.assertEqual(decoded.spectrum.ppm.shape, decoded.spectrum.intensities.shape)
@@ -68,11 +82,15 @@ class InputSessionTests(InputCase):
     def test_selection_is_bound_to_its_context_and_source_bytes(self):
         self.upload('proton.jdx')
         item, = self.discover()['representations']
+
         self.upload('carbon.jdx')
+
         with self.assertRaisesRegex(InputReadError, 'source bytes changed'):
             self.decode(item)
+
         self.upload('proton.jdx')
         self.discover(context='inspection:two')
+
         with self.assertRaisesRegex(InputReadError, 'not issued'):
             self.session.resolve(self.access(), CONTEXT, item['id'])
 
@@ -81,5 +99,6 @@ class InputSessionTests(InputCase):
         item, = self.discover()['representations']
         item['metadata']['dimension'] = 2
         resolved = self.session.resolve(self.access(), CONTEXT, item['id'])
+
         self.assertEqual(resolved.representation.metadata['dimension'], 1)
         self.assertEqual(self.decode(item).spectrum.ppm.size, 257)

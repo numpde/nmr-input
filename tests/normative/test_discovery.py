@@ -7,19 +7,23 @@ class DiscoveryTests(InputCase):
     def test_two_dimensional_metadata_are_preserved_in_discovery(self):
         self.upload('synthetic-2d.jdx')
         facts = self.discover()
+
         self.assertEqual(len(facts['representations']), 1)
         item = self.one(facts, nucleus=None)
+
         self.assertEqual(item['metadata']['dimension'], 2)
         self.assertEqual(item['metadata']['nucleus'], ['1H', '1H'])
 
     def test_jcamp_encodings_retain_scientific_metadata(self):
         names = ['proton.jdx', 'ascending.jdx', 'complex.jdx']
         names += [f'encoded-{encoding}.jdx' for encoding in ('fix', 'sqz', 'dif', 'difdup', 'pac')]
+
         for name in names:
             with self.subTest(fixture=name):
                 self.upload(name)
                 facts = self.discover()
                 item = self.one(facts)
+
                 self.assertTrue(facts['complete'])
                 self.assertEqual(facts['issues'], [])
                 self.assertEqual(item['metadata']['dimension'], 1)
@@ -34,8 +38,10 @@ class DiscoveryTests(InputCase):
     def test_linked_spectrum_and_peak_table_keep_their_relationship(self):
         self.upload('linked.jdx')
         facts = self.discover()
+
         self.assertEqual(len(facts['representations']), 2)
         spectrum, peaks = self.one(facts), self.one(facts, 'peak_table')
+
         self.assertNotEqual(spectrum['id'], peaks['id'])
         self.assertIn(spectrum['id'], peaks['related_ids'])
         self.assertEqual(peaks['metadata']['columns'], ['shift', 'height', 'width'])
@@ -45,22 +51,26 @@ class DiscoveryTests(InputCase):
     def test_peak_table_is_discoverable_without_a_dense_spectrum(self):
         self.upload('peaks.jdx')
         facts = self.discover()
+
         self.assertEqual(len(facts['representations']), 1)
         self.assertEqual(self.one(facts, 'peak_table')['metadata']['peaks'], 2)
 
     def test_carbon_is_discovered_without_being_relabelled_proton(self):
         self.upload('carbon.jdx')
         item = self.one(self.discover(), nucleus='13C')
+
         self.assertEqual(item['metadata']['dimension'], 1)
 
     def test_fid_is_identified_before_processing(self):
         self.upload('fid.jdx')
         item = self.one(self.discover(), 'fid')
+
         self.assertEqual(item['metadata']['points'], 512)
 
     def test_nmrium_retains_both_nuclei(self):
         self.upload('mixed.nmrium')
         facts = self.discover()
+
         self.assertEqual(len(facts['representations']), 2)
         self.one(facts, nucleus='1H')
         self.one(facts, nucleus='13C')
@@ -71,12 +81,14 @@ class DiscoveryTests(InputCase):
                 self.upload(name)
                 facts = self.discover()
                 item = self.one(facts, 'structure', nucleus=None)
+
                 self.assertEqual(item['metadata']['formula'], 'C2H6O')
                 self.assertFalse(any(item['kind'] == 'spectrum' for item in facts['representations']))
 
     def test_multiple_sdf_records_remain_distinct_choices(self):
         self.upload('two.sdf', contents=specimen('ethanol.sdf').read_bytes() * 2)
         facts = self.discover()
+
         self.assertEqual(len(facts['representations']), 2)
         self.assertEqual(len({item['id'] for item in facts['representations']}), 2)
 
@@ -88,15 +100,20 @@ class DiscoveryTests(InputCase):
             ('ethanol.mol', [('structure', None, None)]),
             ('ethanol.sdf', [('structure', None, None)]),
         ]
+
         for fixture, expected in cases:
             for name in (fixture.upper(), 'unknown', 'misleading.fid'):
                 with self.subTest(fixture=fixture, filename=name):
                     self.upload(name, contents=specimen(fixture).read_bytes())
                     facts = self.discover()
+
                     self.assertEqual(len(facts['representations']), len(expected))
+
                     for kind, nucleus, points in expected:
                         item = self.one(facts, kind, nucleus)
+
                         self.assertEqual(item['sources'], [{'upload_ref': 'upload:sample', 'member': None}])
+
                         if kind == 'structure':
                             self.assertEqual(item['metadata']['formula'], 'C2H6O')
                         else:
