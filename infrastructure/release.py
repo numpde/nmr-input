@@ -62,7 +62,7 @@ def tag_for(version):
 
 
 def repository():
-    url = git('remote', 'get-url', '--push', 'origin')
+    url = git('remote', 'get-url', '--push', '--all', 'origin')
     match = re.fullmatch(r'(?:https://github.com/|git@github.com:)([A-Za-z0-9_.-]+/nmr-input)(?:\.git)?', url)
     if not match:
         raise InputError('The origin push URL must identify a GitHub nmr-input repository.')
@@ -212,13 +212,9 @@ def publish():
         if clean_revision() != revision:
             raise InputError('Source changed before publication.')
         remote = f'https://github.com/{repo}.git'
-        routed = command(['git', '-C', str(ROOT), '-c', f'remote.nmr-input-release.url={remote}',
-                          'remote', 'get-url', '--push', 'nmr-input-release']).stdout.strip()
-        if routed != remote:
-            raise InputError('Git URL rewrite rules redirect the release tag push; remove the redirect before publishing.')
         if command(['git', '-C', str(ROOT), 'ls-remote', '--tags', remote, f'refs/tags/{tag}']).stdout.strip():
             raise InputError(f'Remote tag {tag} already exists; inspect it before publishing.')
-        command(['git', '-C', str(ROOT), 'push', remote, f'{revision}:refs/tags/{tag}'], timeout=120)
+        command(['git', '-C', str(ROOT), 'push', 'origin', f'{revision}:refs/tags/{tag}'], timeout=120)
         assets = sorted((snapshot / 'artifacts').iterdir()) + [snapshot / 'qualification.log']
         command(['gh', 'release', 'create', tag, '--repo', repo, '--verify-tag', '--draft',
                  '--title', f'nmr-input {version}', '--notes-file', str(snapshot / 'release-notes.md'),

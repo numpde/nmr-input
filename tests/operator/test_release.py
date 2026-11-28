@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import subprocess
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -14,6 +15,9 @@ from infrastructure import release
 
 class PublicationTests(unittest.TestCase):
     def candidate(self, root):
+        subprocess.run(['git', 'init', '--quiet', str(root)], check=True)
+        subprocess.run(['git', '-C', str(root), 'remote', 'add', 'origin',
+                        'https://github.com/owner/nmr-input.git'], check=True)
         (root / 'pyproject.toml').write_text('[project]\nversion = "0.1.0"\n')
         (root / 'notes').mkdir()
         (root / 'notes/001_release_v0.1.0.md').write_text('Initial release.\n')
@@ -47,13 +51,31 @@ class PublicationTests(unittest.TestCase):
         return candidate
 
     def publish(self, root, candidate, command):
+        real_command = release.command
+
+        def dispatch(args, **kwargs):
+            if args[0] == 'git' and 'get-url' in args:
+                return real_command(args, **kwargs)
+            return command(args, **kwargs)
+
         with patch.object(release, 'ROOT', root), \
              patch.dict(os.environ, {'NMR_INPUT_TAG': 'v0.1.0'}), \
              patch.object(release, 'choose', side_effect=lambda name, **kwargs: str(candidate) if name == 'ARTIFACTS' else 'v0.1.0'), \
              patch.object(release, 'clean_revision', return_value='a' * 40), \
-             patch.object(release, 'repository', return_value='owner/nmr-input'), \
-             patch.object(release, 'command', side_effect=command):
+             patch.object(release, 'command', side_effect=dispatch):
             release.publish()
+
+    def test_origin_cannot_publish_to_multiple_push_destinations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.candidate(root)
+            for url in ('https://github.com/owner/nmr-input.git',
+                        'https://github.com/other/nmr-input.git'):
+                subprocess.run(['git', '-C', str(root), 'config', '--add',
+                                'remote.origin.pushurl', url], check=True)
+            with patch.object(release, 'ROOT', root):
+                with self.assertRaises(release.InputError):
+                    release.repository()
 
     def test_changed_wheel_cannot_be_requalified_by_editing_the_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -77,8 +99,6 @@ class PublicationTests(unittest.TestCase):
                 calls.append(args)
                 if args[:2] == ['gh', 'api']:
                     return SimpleNamespace(stdout='[[]]')
-                if 'get-url' in args:
-                    return SimpleNamespace(stdout='https://github.com/owner/nmr-input.git')
                 if args[:3] == ['gh', 'release', 'download']:
                     destination = Path(args[args.index('--dir') + 1])
                     destination.mkdir()
