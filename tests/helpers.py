@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from nmr_diagnostics import Sensitivity, render
 from zipfile import ZipFile
 
 from nmr_input.access import SourceAccess
@@ -56,27 +57,33 @@ class InputCase(unittest.TestCase):
         return self.session.discover(self.access(), context, SourceRef(ref, member))
 
     def decode(self, item, *, processing='as_stored'):
-        return self.session.resolve(self.access(), CONTEXT, item['id']).decode(self.root, processing=processing)
+        return self.session.resolve(self.access(), CONTEXT, item.id).decode(self.root, processing=processing)
 
-    def assert_safe_reason(self, reason):
-        self.assertIsInstance(reason, str)
+    def issue_text(self, issue):
+        return render(issue.diagnostic, allowed=frozenset({Sensitivity.INPUT, Sensitivity.PUBLIC}))
+
+    def assert_safe_issue(self, issue):
+        reason = self.issue_text(issue)
+
         self.assertTrue(reason.strip(), 'A diagnostic reason must explain the blocked operation')
-        self.assertTrue(reason.isprintable(), 'A diagnostic reason must not contain control characters')
+        self.assertTrue(all(line.isprintable() for line in reason.splitlines()),
+                        'Rendered diagnostic lines must not contain control characters')
         self.assertNotIn(str(self.root), reason, 'A diagnostic reason exposed the private workspace path')
         self.assertNotIn(str(FIXTURES), reason, 'A diagnostic reason exposed the internal fixture path')
 
     def assert_issue_mentions(self, facts, source, *evidence):
-        issues = [issue for issue in facts['issues'] if issue['source'] == source]
+        issues = [issue for issue in facts.issues if issue.source == source]
 
         self.assertTrue(issues, f'No issue was attributed to {source!r}')
 
-        self.assertTrue(any(all((term.lower() in issue['reason'].lower()) for term in evidence)
-                            for issue in issues),
-                        f'One attributed issue must name {evidence!r}')
+        observed = tuple(self.issue_text(issue) for issue in issues)
+
+        self.assertTrue(any(all((term.lower() in text.lower()) for term in evidence) for text in observed),
+                        f'Expected {evidence=} for {source.upload_ref=} {source.member=}; {observed=}')
 
     def one(self, facts, kind='spectrum', nucleus='1H'):
-        matches = [item for item in facts['representations'] if (item['kind'] == kind)
-                   and ((nucleus is None) or (item['metadata'].get('nucleus') == nucleus))]
+        matches = [item for item in facts.representations if (item.kind == kind)
+                   and ((nucleus is None) or (item.metadata.get('nucleus') == nucleus))]
 
         self.assertEqual(len(matches), 1, f'Expected one {nucleus} {kind}, found {len(matches)}')
 

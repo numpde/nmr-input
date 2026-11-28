@@ -3,6 +3,7 @@
 from itertools import product
 
 from tests.cheminfo import DATA, PROCESSED, CheminfoCase
+from nmr_input.refs import SourceRef
 
 
 class CheminfoDiscoveryTests(CheminfoCase):
@@ -19,17 +20,17 @@ class CheminfoDiscoveryTests(CheminfoCase):
                 self.upload('structures', contents=wrapped)
                 facts = self.discover()
 
-                self.assertTrue(facts['complete'])
-                self.assertEqual(facts['issues'], [])
-                items = facts['representations']
+                self.assertTrue(facts.complete)
+                self.assertEqual(facts.issues, ())
+                items = facts.representations
                 count = 1 if separator is None else 2
 
                 self.assertEqual(len(items), count)
-                self.assertEqual(len({item['id'] for item in items}), count)
+                self.assertEqual(len({item.id for item in items}), count)
 
                 for item in items:
-                    self.assertEqual(item['kind'], 'structure')
-                    self.assertEqual(item['metadata']['formula'], 'C13H18O2')
+                    self.assertEqual(item.kind, 'structure')
+                    self.assertEqual(item.metadata['formula'], 'C13H18O2')
 
     def test_real_processed_choices_keep_exact_companions_and_metadata(self):
         for (path, expected) in PROCESSED:
@@ -37,24 +38,24 @@ class CheminfoDiscoveryTests(CheminfoCase):
                 self.fixture('zipped/' + path)
                 facts = self.discover()
 
-                self.assertEqual(len(facts['representations']), len(expected))
+                self.assertEqual(len(facts.representations), len(expected))
                 ids = set()
 
                 for (directory, nucleus, points) in expected:
-                    sources = [{'upload_ref': 'upload:sample', 'member': f'{directory}/{name}'}
-                               for name in ('1r', 'procs')]
+                    sources = tuple(SourceRef('upload:sample', f'{directory}/{name}')
+                                    for name in ('1r', 'procs'))
 
-                    matches = [item for item in facts['representations'] if item['sources'] == sources]
+                    matches = [item for item in facts.representations if item.sources == sources]
 
                     self.assertEqual(len(matches), 1)
                     item = matches[0]
 
-                    ids.add(item['id'])
-                    self.assertEqual(item['kind'], 'spectrum')
-                    self.assertEqual(item['metadata']['nucleus'], nucleus)
-                    self.assertEqual(item['metadata']['dimension'], 1)
-                    self.assertEqual(item['metadata']['points'], points)
-                    self.assertGreater(item['metadata']['frequency_mhz'], 0)
+                    ids.add(item.id)
+                    self.assertEqual(item.kind, 'spectrum')
+                    self.assertEqual(item.metadata['nucleus'], nucleus)
+                    self.assertEqual(item.metadata['dimension'], 1)
+                    self.assertEqual(item.metadata['points'], points)
+                    self.assertGreater(item.metadata['frequency_mhz'], 0)
 
                 self.assertEqual(len(ids), len(expected))
 
@@ -65,6 +66,6 @@ class CheminfoDiscoveryTests(CheminfoCase):
             with self.subTest(member=member):
                 facts = self.discover(member=f'cyclosporin_1h/1/pdata/1/{member}')
 
-                self.assertTrue(facts['complete'])
-                self.assertEqual(facts['issues'], [])
+                self.assertTrue(facts.complete)
+                self.assertEqual(facts.issues, ())
                 self.one(facts)

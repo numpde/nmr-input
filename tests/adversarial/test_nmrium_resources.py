@@ -8,12 +8,46 @@ from threading import Thread
 from zipfile import ZipFile
 
 from nmr_input.errors import InputReadError
+from nmr_input.inspection import InspectionIssue
+from nmr_input.refs import SourceRef
 from tests.helpers import specimen, InputCase
 
 class NmriumResourceTests(InputCase):
+    def test_integral_numeric_dimension_keeps_its_established_dimensionality(self):
+        document = json.loads(specimen('mixed.nmrium').read_text())
+        document['data']['spectra'][0]['info']['dimension'] = 1.0
+
+        self.upload('spectrum.nmrium', contents=json.dumps(document))
+        facts = self.discover()
+        proton = self.one(facts)
+
+        self.assertTrue(facts.complete)
+        self.assertEqual(1, proton.metadata['dimension'])
+        self.assertIsNotNone(self.decode(proton))
+
+    def test_nonfinite_dimension_is_an_issue_without_poisoning_other_spectra(self):
+        document = json.loads(specimen('mixed.nmrium').read_text())
+        document['data']['spectra'][0]['info']['dimension'] = float('nan')
+
+        self.upload('malformed.nmrium', contents=json.dumps(document))
+        facts = self.discover()
+
+        for item in facts.representations:
+            json.dumps(item.metadata, allow_nan=False)
+
+        self.assertFalse(facts.complete)
+        self.assert_issue_mentions(facts, SourceRef('upload:sample', None),
+                                  'dimension=nan', 'positive integer')
+        proton = self.one(facts)
+
+        self.assertIsNone(proton.metadata['dimension'])
+        carbon = self.one(facts, nucleus='13C')
+
+        self.assertEqual(1, carbon.metadata['dimension'])
+        self.assertIsNotNone(self.decode(carbon))
+
     def assert_unresolved_resource(self, facts, source):
-        self.assertIn('complete', facts, 'Inspection must disclose unresolved resources')
-        self.assertFalse(facts['complete'])
+        self.assertFalse(facts.complete, 'Inspection must disclose unresolved resources')
         self.assert_issue_mentions(facts, source, 'unavailable', 'proton.jdx')
 
     def test_same_name_file_does_not_satisfy_a_url_resource(self):
@@ -27,37 +61,37 @@ class NmriumResourceTests(InputCase):
                 if arrangement == 'separate_uploads':
                     self.upload('resource-wrapper.nmrium')
                     self.upload('proton.jdx', 'upload:proton')
-                    state_source = {'upload_ref': 'upload:sample', 'member': None}
-                    proton_source = {'upload_ref': 'upload:proton', 'member': None}
+                    state_source = SourceRef('upload:sample', None)
+                    proton_source = SourceRef('upload:proton', None)
                 else:
                     self.archive([('state.nmrium', wrapper), ('proton.jdx', proton)])
-                    state_source = {'upload_ref': 'upload:sample', 'member': 'state.nmrium'}
-                    proton_source = {'upload_ref': 'upload:sample', 'member': 'proton.jdx'}
+                    state_source = SourceRef('upload:sample', 'state.nmrium')
+                    proton_source = SourceRef('upload:sample', 'proton.jdx')
 
                 facts = self.discover()
 
                 self.assert_unresolved_resource(facts, state_source)
 
-                for item in facts['representations']:
-                    if state_source in item['sources']:
-                        self.assertNotIn(proton_source, item['sources'], 'A matching filename is not a resource association')
+                for item in facts.representations:
+                    if state_source in item.sources:
+                        self.assertNotIn(proton_source, item.sources, 'A matching filename is not a resource association')
 
                 proton_facts = self.discover('upload:proton') if arrangement == 'separate_uploads' else facts
 
-                self.assertTrue(any(((item['kind'] == 'spectrum') and (item['sources'] == [proton_source]))
-                                    for item in proton_facts['representations']))
+                self.assertTrue(any(((item.kind == 'spectrum') and (item.sources == (proton_source,)))
+                                    for item in proton_facts.representations))
 
     def test_exact_native_state_resolves_only_its_declared_resource(self):
         self.upload('resource-embedded.nmrium.zip')
         facts = self.discover(member='state.json')
 
-        self.assertTrue(facts['complete'])
-        choices = [item for item in facts['representations'] if len(item['sources']) == 2]
+        self.assertTrue(facts.complete)
+        choices = [item for item in facts.representations if len(item.sources) == 2]
 
         self.assertEqual(len(choices), 1)
         item = choices[0]
 
-        self.assertEqual({source['member'] for source in item['sources']},
+        self.assertEqual({source.member for source in item.sources},
                          {'state.json', 'data/authored-proton/proton.jdx'})
 
     def test_nested_native_state_resolves_its_resource_relative_to_the_state(self):
@@ -72,10 +106,10 @@ class NmriumResourceTests(InputCase):
 
         facts = self.discover(member='experiment/state.json')
 
-        self.assertTrue(facts['complete'])
-        item = next(item for item in facts['representations'] if len(item['sources']) == 2)
+        self.assertTrue(facts.complete)
+        item = next(item for item in facts.representations if len(item.sources) == 2)
 
-        self.assertEqual({source['member'] for source in item['sources']}, {
+        self.assertEqual({source.member for source in item.sources}, {
             'experiment/state.json',
             'experiment/data/authored-proton/proton.jdx',
         })
@@ -133,7 +167,7 @@ class NmriumResourceTests(InputCase):
 
         self.assertFalse(thread.is_alive(), 'The resource canary did not shut down')
         self.assertEqual(connections, [], 'Inspection contacted an external resource named by the uploaded state')
-        self.assert_unresolved_resource(facts, {'upload_ref': 'upload:sample', 'member': None})
+        self.assert_unresolved_resource(facts, SourceRef('upload:sample', None))
 
     def test_malformed_dense_state_is_partial_and_does_not_invent_dimension(self):
         base = json.loads(specimen('mixed.nmrium').read_text())
@@ -152,13 +186,13 @@ class NmriumResourceTests(InputCase):
                 facts = self.discover()
 
                 if evidence is None:
-                    item = next(item for item in facts['representations']
-                                if item['metadata'].get('nucleus') == '1H')
+                    item = next(item for item in facts.representations
+                                if item.metadata.get('nucleus') == '1H')
 
-                    self.assertIsNone(item['metadata']['dimension'])
+                    self.assertIsNone(item.metadata['dimension'])
                 else:
-                    self.assertFalse(facts['complete'])
-                    self.assert_issue_mentions(facts, {'upload_ref': 'upload:sample', 'member': None}, evidence)
+                    self.assertFalse(facts.complete)
+                    self.assert_issue_mentions(facts, SourceRef('upload:sample', None), evidence)
 
     def test_only_the_qualified_nmrium_schema_version_is_recognized(self):
         for version in (20, 22):
@@ -169,12 +203,12 @@ class NmriumResourceTests(InputCase):
                 self.upload('unsupported.nmrium', contents=json.dumps(document))
                 facts = self.discover()
 
-                self.assertFalse(facts['complete'])
-                self.assertEqual(facts['representations'], [])
+                self.assertFalse(facts.complete)
+                self.assertEqual(facts.representations, ())
 
                 self.assert_issue_mentions(
-                    facts, {'upload_ref': 'upload:sample', 'member': None},
-                    'schema version', str(version), 'version 21')
+                    facts, SourceRef('upload:sample', None),
+                    'schema_version', str(version), 'version 21')
 
     def test_huge_json_numbers_are_localized_input_issues(self):
         document = json.loads(specimen('mixed.nmrium').read_text())
@@ -183,10 +217,10 @@ class NmriumResourceTests(InputCase):
         self.upload('huge-number.nmrium', contents=json.dumps(document))
         facts = self.discover()
 
-        self.assertFalse(facts['complete'])
+        self.assertFalse(facts.complete)
 
         self.assert_issue_mentions(
-            facts, {'upload_ref': 'upload:sample', 'member': None}, 'different lengths')
+            facts, SourceRef('upload:sample', None), 'different lengths')
 
         document = json.loads(specimen('stored-shift.nmrium').read_text())
         document['data']['spectra'][0]['processings'][0]['settings'] = 10 ** 400
@@ -201,7 +235,7 @@ class NmriumResourceTests(InputCase):
         with self.assertRaisesRegex(InputReadError, 'stored shift is malformed') as caught:
             self.decode(item)
 
-        self.assert_safe_reason(str(caught.exception))
+        self.assert_safe_issue(InspectionIssue(SourceRef('upload:sample', None), caught.exception))
 
     def test_malformed_source_inventory_and_control_bearing_resource_are_safe_issues(self):
         document = json.loads(specimen('resource-wrapper.nmrium').read_text())
@@ -210,8 +244,8 @@ class NmriumResourceTests(InputCase):
         self.upload('malformed.nmrium', contents=json.dumps(document))
         facts = self.discover()
 
-        self.assertFalse(facts['complete'])
-        self.assert_issue_mentions(facts, {'upload_ref': 'upload:sample', 'member': None}, 'source inventory', 'malformed')
+        self.assertFalse(facts.complete)
+        self.assert_issue_mentions(facts, SourceRef('upload:sample', None), 'source inventory', 'malformed')
 
         document = json.loads(specimen('resource-wrapper.nmrium').read_text())
         document['data']['spectra'][0]['selector']['files'] = ['missing\nforged.jdx']
@@ -219,5 +253,5 @@ class NmriumResourceTests(InputCase):
         self.upload('malformed.nmrium', contents=json.dumps(document))
         facts = self.discover()
 
-        self.assertFalse(facts['complete'])
-        self.assertTrue(all(issue['reason'].isprintable() for issue in facts['issues']))
+        self.assertFalse(facts.complete)
+        self.assertTrue(all(self.issue_text(issue).isprintable() for issue in facts.issues))

@@ -2,12 +2,14 @@
 
 from decimal import Decimal, DecimalException
 from pathlib import Path
+from string.templatelib import Template
 import re
-from typing import Never
+from typing import LiteralString, Never
 import warnings
 
 import nmrglue as ng
 import numpy as np
+from nmr_diagnostics import Sensitivity, sensitivity
 
 from nmr_input.source import SourceSpectrum
 from nmr_input.errors import SpectrumReadError
@@ -16,6 +18,7 @@ from nmr_input.errors import SpectrumReadError
 _AFFN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
 
 
+@sensitivity(Sensitivity.INPUT, independent=True)
 def read_jcamp_spectrum(
     spectrum_file: str | Path,
     *,
@@ -43,7 +46,7 @@ def read_jcamp_spectrum(
         nucleus = _single_parameter(parameters, ".OBSERVENUCLEUS")
 
         if nucleus.replace("^", "").strip().upper() != required_nucleus.upper():
-            _reject(f"the observed nucleus is not {required_nucleus}")
+            _reject(t"The observed nucleus does not match {required_nucleus=}.")
 
     if any(
         (
@@ -63,9 +66,10 @@ def read_jcamp_spectrum(
     ]
 
     if material_warnings:
+        warning_count = len(material_warnings)
+
         _reject(
-            f"the parser reported {len(material_warnings)} warning(s), so "
-            f"decoding may be incomplete",
+            t"The parser reported {warning_count=}, so decoding may be incomplete.",
         )
 
     data_class = _single_parameter(parameters, "DATACLASS").strip().upper()
@@ -271,8 +275,8 @@ def _validate_ntuple_checkpoints(
 
         if start >= x_axis.size:
             _reject(
-                f"NTUPLES {channel} row {row_number} has an X checkpoint "
-                f"that disagrees with FIRST, LAST, and VAR_DIM",
+                t"NTUPLES {channel=} {row_number=} has an X checkpoint "
+                t"that disagrees with FIRST, LAST, and VAR_DIM.",
             )
 
         if checkpoint_mode is None:
@@ -294,8 +298,8 @@ def _validate_ntuple_checkpoints(
 
             if direct_matches == indexed_matches:
                 _reject(
-                    f"NTUPLES {channel} row {row_number} has an X checkpoint "
-                    f"that disagrees with FIRST, LAST, and VAR_DIM",
+                    t"NTUPLES {channel=} {row_number=} has an X checkpoint "
+                    t"that disagrees with FIRST, LAST, and VAR_DIM.",
                 )
 
             checkpoint_mode = "direct" if direct_matches else "indexed"
@@ -309,8 +313,8 @@ def _validate_ntuple_checkpoints(
             atol=tolerance,
         ):
             _reject(
-                f"NTUPLES {channel} row {row_number} has an X checkpoint "
-                f"that disagrees with FIRST, LAST, and VAR_DIM",
+                t"NTUPLES {channel=} {row_number=} has an X checkpoint "
+                t"that disagrees with FIRST, LAST, and VAR_DIM.",
             )
 
         if (
@@ -323,8 +327,8 @@ def _validate_ntuple_checkpoints(
             )
         ):
             _reject(
-                f"NTUPLES {channel} row {row_number} has a Y checkpoint "
-                f"that disagrees with the preceding row",
+                t"NTUPLES {channel=} {row_number=} has a Y checkpoint "
+                t"that disagrees with the preceding row.",
             )
 
         point = start + values.size
@@ -339,10 +343,10 @@ def _validate_ntuple_checkpoints(
         overlap = ends_in_difference
 
     if point != x_axis.size:
-        _reject(f"NTUPLES {channel} row checkpoints do not cover VAR_DIM points")
+        _reject(t"NTUPLES {channel=} row checkpoints do not cover VAR_DIM points.")
 
     if overlap:
-        _reject(f"NTUPLES {channel} is missing its final DIF checkpoint row")
+        _reject(t"NTUPLES {channel=} is missing its final DIF checkpoint row.")
 
 
 def _decode_ntuple_row(row: str, *, pseudo: bool) -> tuple[str, np.ndarray, bool]:
@@ -469,7 +473,9 @@ def _validated_intensities(
         _reject("the decoded intensity data is not one-dimensional")
 
     if decoded.size != expected_points:
-        _reject("the declared point count does not match the decoded intensities")
+        got_points = int(decoded.size)
+
+        raise SpectrumReadError(t"{expected_points=} but {got_points=}")
 
     if (decoded.size < 2) or not np.all(np.isfinite(decoded)):
         _reject("it does not contain at least two finite intensity points")
@@ -486,94 +492,90 @@ def _comma_parameter(parameters: dict, name: str) -> list[str]:
 
 def _ntuple_metadata(
     parameters: dict,
-    name: str,
+    parameter_name: str,
     symbols: list[str],
 ) -> dict[str, str]:
-    values = _comma_parameter(parameters, name)
+    values = _comma_parameter(parameters, parameter_name)
 
     if len(values) != len(symbols):
-        _reject(f"NTUPLES {name} does not describe every variable")
+        _reject(t"NTUPLES {parameter_name=} does not describe every variable.")
 
     return dict(zip(symbols, values, strict=True))
 
 
 def _ntuple_integer_metadata(
     parameters: dict,
-    name: str,
+    parameter_name: str,
     symbols: list[str],
 ) -> dict[str, int]:
-    text = _ntuple_metadata(parameters, name, symbols)
+    text = _ntuple_metadata(parameters, parameter_name, symbols)
 
     try:
         values = {symbol: int(value) for (symbol, value) in text.items()}
     except ValueError as cause:
         raise SpectrumReadError(
-            f"Cannot read the processed JCAMP-DX spectrum because "
-            f"NTUPLES {name} contains a non-integer value.",
+            t"NTUPLES {parameter_name=} contains a non-integer value.",
         ) from cause
 
     if any((value < 1) for value in values.values()):
-        _reject(f"NTUPLES {name} contains a non-positive dimension")
+        _reject(t"NTUPLES {parameter_name=} contains a non-positive dimension.")
 
     return values
 
 
 def _ntuple_float_metadata(
     parameters: dict,
-    name: str,
+    parameter_name: str,
     symbols: list[str],
 ) -> dict[str, float]:
-    text = _ntuple_metadata(parameters, name, symbols)
+    text = _ntuple_metadata(parameters, parameter_name, symbols)
 
     try:
         values = {symbol: float(value) for (symbol, value) in text.items()}
     except ValueError as cause:
         raise SpectrumReadError(
-            f"Cannot read the processed JCAMP-DX spectrum because "
-            f"NTUPLES {name} contains a non-numeric value.",
+            t"NTUPLES {parameter_name=} contains a non-numeric value.",
         ) from cause
 
     if not all(np.isfinite(value) for value in values.values()):
-        _reject(f"NTUPLES {name} contains a non-finite value")
+        _reject(t"NTUPLES {parameter_name=} contains a non-finite value.")
 
     return values
 
 
-def _single_parameter(parameters: dict, name: str) -> str:
-    values = parameters.get(name, [])
+def _single_parameter(parameters: dict, parameter_name: str) -> str:
+    values = parameters.get(parameter_name, [])
 
     if len(values) != 1:
-        _reject(f"{name} must occur exactly once")
+        _reject(t"{parameter_name=} must occur exactly once.")
 
     return values[0]
 
 
-def _finite_parameter(parameters: dict, name: str) -> float:
-    text = _single_parameter(parameters, name)
+def _finite_parameter(parameters: dict, parameter_name: str) -> float:
+    text = _single_parameter(parameters, parameter_name)
 
     try:
         value = float(text)
     except ValueError as cause:
         raise SpectrumReadError(
-            f"Cannot read the processed JCAMP-DX spectrum because "
-            f"{name} is not numeric.",
+            t"{parameter_name=} is not numeric.",
         ) from cause
 
     if not np.isfinite(value):
-        _reject(f"{name} is not finite")
+        _reject(t"{parameter_name=} is not finite.")
 
     return value
 
 
-def _integer_parameter(parameters: dict, name: str) -> int:
-    text = _single_parameter(parameters, name)
+def _integer_parameter(parameters: dict, parameter_name: str) -> int:
+    text = _single_parameter(parameters, parameter_name)
 
     try:
         return int(text)
     except ValueError as cause:
         raise SpectrumReadError(
-            f"Cannot read the processed JCAMP-DX spectrum because "
-            f"{name} is not an integer.",
+            t"{parameter_name=} is not an integer.",
         ) from cause
 
 
@@ -658,7 +660,5 @@ def _read_utf8_lines(spectrum_path: Path) -> list[str]:
         ) from cause
 
 
-def _reject(reason: str) -> Never:
-    raise SpectrumReadError(
-        f"Cannot read the processed JCAMP-DX spectrum because {reason}.",
-    )
+def _reject(reason: Template | LiteralString) -> Never:
+    raise SpectrumReadError(reason)

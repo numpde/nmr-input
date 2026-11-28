@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock
 import warnings
 from zipfile import ZipFile, ZipInfo, ZipExtFile, ZIP_BZIP2, ZIP_LZMA
+from nmr_diagnostics import Sensitivity, render, sensitivity, snapshot
 
 from nmr_input.refs import SourceRef
 from nmr_input.errors import InputReadError
@@ -15,6 +16,34 @@ from nmr_input.access import ScopeLimitError, SourceAccess, _read_chunk
 
 
 class SourceAccessTests(unittest.TestCase):
+    def test_nested_direct_opens_do_not_disclose_the_previous_sources_member_name(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, "w"):
+            pass
+
+        with TemporaryDirectory() as directory:
+            access = SourceAccess({"upload:chosen": archive_bytes.getvalue()}, Path(directory))
+
+            with sensitivity(Sensitivity.INPUT, independent=True):
+                try:
+                    with access.open(SourceRef("upload:chosen", "first-private-member.jdx")):
+                        self.fail("The first missing member should be rejected.")
+                except InputReadError:
+                    try:
+                        with access.open(SourceRef("upload:chosen", "second-member.jdx")):
+                            self.fail("The second missing member should be rejected.")
+                    except InputReadError as error:
+                        diagnostic = snapshot(error)
+
+        rendered = render(diagnostic, allowed=frozenset({Sensitivity.INPUT}),
+                          origins=frozenset({diagnostic.origin}))
+
+        self.assertIn("second-member.jdx", rendered)
+        self.assertIn("matching_member_count=0", rendered)
+        self.assertNotIn("first-private-member.jdx", rendered)
+        self.assertNotEqual(diagnostic.origin, diagnostic.context.origin)
+
     def test_member_selection_reports_missing_names_and_duplicate_entries(self):
         with TemporaryDirectory() as directory:
             archive_bytes = BytesIO()
@@ -41,7 +70,9 @@ class SourceAccessTests(unittest.TestCase):
 
                     expected_message = f"Cannot select {zip_member_name=} because {matching_member_count=}."
 
-                    self.assertEqual(expected_message, str(rejection.exception))
+                    self.assertIn(expected_message,
+                                  render(rejection.exception, allowed=frozenset({Sensitivity.INPUT})))
+                    self.assertNotIn(zip_member_name, str(rejection.exception))
 
             self.assertEqual(
                 b"long name",
@@ -51,11 +82,11 @@ class SourceAccessTests(unittest.TestCase):
             with self.assertRaises(InputReadError) as rejection:
                 access.read(SourceRef("upload:chosen", "\n" * 1000))
 
-            message = str(rejection.exception)
+            message = render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
 
             self.assertNotIn("\n", message)
-            self.assertIn("...", message)
-            self.assertLess(len(message), 1024)
+            self.assertIn("matching_member_count=0", message)
+            self.assertTrue(message.isprintable())
 
     def test_snapshot_does_not_follow_file_changes_and_repeated_reads_spend_scope_budget(self):
         with TemporaryDirectory() as directory:
@@ -79,7 +110,9 @@ class SourceAccessTests(unittest.TestCase):
                 with self.assertRaises(ScopeLimitError) as rejection:
                     reader.read(SourceRef("upload:chosen"))
 
-                self.assertIn("inspection_budget=2", str(rejection.exception))
+                self.assertEqual(2, rejection.exception.inspection_budget)
+                self.assertIn("inspection_budget=2",
+                              render(rejection.exception, allowed=frozenset({Sensitivity.INPUT})))
 
     def test_maximum_zip_inventory_accepts_the_last_member(self):
         with TemporaryDirectory() as directory:
@@ -245,8 +278,10 @@ class SourceAccessTests(unittest.TestCase):
                     access.read(SourceRef("upload:chosen", member))
 
                 if member == "large":
-                    self.assertIn("declared size", str(caught.exception))
-                    self.assertIn("10-byte per-source limit", str(caught.exception))
+                    message = render(caught.exception, allowed=frozenset({Sensitivity.INPUT}))
+
+                    self.assertIn("declared_member_bytes=20", message)
+                    self.assertIn("member_budget_bytes=10", message)
 
     def test_consumer_bug_is_not_translated_to_a_reading_rejection(self):
         with TemporaryDirectory() as directory:

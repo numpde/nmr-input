@@ -3,7 +3,9 @@
 Discover, inspect, decode and explicitly process scientific NMR inputs shared by
 SECS and MolDeTr. Model preparation and API transport belong to the consumers.
 
-Install `nmr-input[scientific]` in a decoding worker. Installing `nmr-input` alone
+This checkout targets Python 3.14 and uses the shared `nmr-diagnostics` package
+for deferred error evidence. Install `nmr-input[scientific]` in a decoding worker.
+Installing `nmr-input` alone
 provides the lightweight source references, errors and interpreter tool contracts.
 It does not install NumPy, nmrglue or RDKit.
 
@@ -12,8 +14,8 @@ It does not install NumPy, nmrglue or RDKit.
 `make help` lists commands. Container lanes require explicit
 `DOCKER_CONTEXT=<local rootless context>` and `WHEELHOUSE=<directory>` selections;
 omitting either opens a terminal menu or prompt. Unattended runs must supply them.
-The wheel pool must contain the tool and wheels pinned in `builds/package/` and
-`builds/package-py313/`. The engine must already contain both pinned Python images. Build and test lanes
+The wheel pool must contain the tool and wheels pinned in `builds/package/`.
+The engine must already contain its pinned Python 3.14 image. Build and test lanes
 operate offline with read-only inputs and disposable container storage.
 
 ```sh
@@ -25,11 +27,13 @@ make package/build DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse \
 
 Build outputs contain the wheel, source archive, metadata, qualification lock,
 source revision, checksums and qualification log. The exact wheel and its source
-rebuild run the scientific suite in both the SECS Python 3.12 environment and the
-MolDeTr Python 3.13 environment. A separate empty environment checks
+rebuild run the scientific suite in the pinned Python 3.14 environment.
+A separate environment containing only mandatory dependencies checks
 that interpreter contracts import without the scientific dependencies.
 Temporary containers and scratch directories are retired by the owning command.
 Candidate output is retained, including the log when qualification fails.
+Development candidates record the base Git revision and whether the checkout
+was dirty; the source archive and artifact hashes identify the qualified bytes.
 
 ## Release
 
@@ -62,34 +66,25 @@ consumers can pin that listing's Git revision with Wheelhouse.
 - `make/`: explicit command composition; `infrastructure/`: host workflow owners.
 - `containers/package/`: offline artifact build and installed-package tests.
 - `builds/package/`: pinned environment and Wheelhouse lock.
-- `tmp/<lane>/run-*`: invocation-owned scratch, removed on completion.
+- `tmp/<lane>-run-*`: invocation-owned scratch, removed on completion.
 
 Fixture licences are recorded under their source directories. They do not imply
 a licence grant for this package's code.
 
 ## Consumer installation
 
-Consumers declare the released wheel and its SHA-256 in their own Wheelhouse
-project, following the SDK and ANTLR dependencies in ChefNMR2:
-
-```toml
-[project]
-dependencies = ["nmr-input[scientific]==0.1.0"]
-
-[tool.wheelhouse.sources]
-nmr-input = {wheel = "https://github.com/numpde/nmr-input/releases/download/v0.1.0/nmr_input-0.1.0-py3-none-any.whl", sha256 = "<qualified wheel SHA-256>"}
-```
+Version 0.2.1a1 is currently a local candidate. Qualification requires Python 3.14
+and its matching `nmr-diagnostics` candidate; neither candidate is claimed to be
+published by these instructions. Bind the qualified wheels and their SHA-256
+hashes in the consumer's existing Wheelhouse project. The package build writes
+the exact artifact hashes and qualification receipts into the selected output
+directory. The diagnostics candidate is pinned separately in
+`builds/package/pyproject.toml` and the qualification lock.
 
 Run the consumer's existing acquisition lane to populate its selected wheel
-pool, then build offline. The pool is a cache: the declaration and lock contain
-the remote artifact identity. Consumers do not need this repository, its test
-fixtures, a source build or a manually copied wheel. The generated simple
-listing is also available for consumers that select through a commit-pinned
-package page.
-
-Private candidate wheels are for pre-release qualification. Activate consumer
-release pins only after the release has been published and downloaded bytes
-have been verified.
+pool, then build offline. Production activation requires published artifacts
+whose downloaded bytes match the selected hashes. Consumers own their model
+runtime qualification; this package's corpus tests do not qualify model execution.
 
 ## Scientific API
 
@@ -110,7 +105,8 @@ context = "inspection:one"
 with TemporaryDirectory() as temporary:
     access = SourceAccess(snapshots, Path(temporary))
     inventory = session.discover(access, context, SourceRef("upload:spectrum"))
-    # Present representations, metadata, related_ids, complete and issues.
+    # Present inventory.representations and their metadata/related_ids.
+    # inventory.complete and inventory.issues retain partial discovery.
     # The caller supplies an exact ID from this inventory after choosing it:
     selected_id = choose_representation(inventory)
     resolved = session.resolve(access, context, selected_id)
@@ -126,21 +122,39 @@ also checks that the selected source bytes have not changed. Keep the session
 for the lifetime of the inspection, and use a new context for a new job.
 
 Discovery describes source identities, scientific metadata and relationships.
-A partial result has `complete=False` and attributed `issues`; the consumer can
+A partial result has `complete=False` and attributed `InspectionIssue` values;
+the consumer can
 narrow the source scope or request missing companions. Resolution returns the
 selected `representation` and verified `reads`, including source digests.
 Processing choices are `as_stored` and `auto`. FIDs require explicit processing;
 stored NMRium shifts are replayed once. The decoded result retains source-domain
 ppm and intensities, plus `from_fid` and `magnitude`. Preserve the inventory
 metadata, selected sources, requested processing and these resulting facts in
-the consumer's preparation record.
+the consumer's preparation record. `Inventory` and `Representation` keep their
+identity fields in frozen dataclasses and tuples. Their scientific metadata is a
+detached, caller-owned dictionary; editing it cannot alter private selection
+claims. Consumers snapshot the whole result before retention or transport.
+
+Each issue retains its `SourceRef` and a frozen shared `DiagnosticSnapshot`.
+Expected decoder failures keep their useful facts and causal chain; issue-only
+observations do not invent exceptions. Partial companion failures retain earlier
+successful reads. Normal speculative parser non-matches remain quiet.
+
+Projection and output budgets belong to the actual consumer boundary. Provider
+adapters bind every source against their admitted Upload set and use the SDK's
+`UploadFeedback` encoder before `ToolReply` or model history. That encoder checks
+permissions, projects diagnostic text and bounds the complete encoded response.
+The library does not serialize diagnostic snapshots into model-facing JSON or
+apply a guessed model budget. Private transport uses the shared diagnostic codec.
 
 The lightweight `nmr_input.operations` module provides `INSPECT_SOURCE`,
 `SELECTION_PROPERTIES`, `PROCESSING_MODES` and `decode_source`; use these shared
 contracts when constructing interpreter tools. `InputArgumentsError` reports
 invalid operation arguments, `InputReadError` reports source/discovery/selection
-failures, and `SpectrumReadError` reports decoding failures. Their messages
-explain the rejected input. Transport-level error envelopes belong to consumers.
+failures, and `SpectrumReadError` reports decoding failures. They preserve
+deferred diagnostic evidence and remain `ValueError` subclasses. Default string
+and repr rendering withholds dynamic values; consumers select an authorized view
+at the output boundary. Transport-level error envelopes belong to consumers.
 
 The suite covers processed JCAMP encodings, supported 1D FIDs, Bruker processed
 pairs and vendor companions, synthetic JEOL data, NMRium v21 resources and stored

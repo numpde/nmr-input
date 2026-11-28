@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+from pathlib import PurePosixPath
 from zipfile import ZipFile
 
 from tests.helpers import CONTEXT, specimen, InputCase
@@ -12,6 +13,37 @@ from nmr_input.access import SourceAccess
 
 
 class ResourceBudgetTests(InputCase):
+    def test_parameter_member_selection_keeps_its_required_data_read_failure(self):
+        cases = (
+            ("procs", "bruker-procs.txt", "1r", "bruker-1r.bin"),
+            ("acqus", "bruker-acqus.txt", "fid", "bruker-fid.bin"),
+            ("procpar", "varian-procpar.txt", "fid", "varian-fid.bin"),
+        )
+
+        for (parameter_name, parameter_fixture, data_name, data_fixture) in cases:
+            with self.subTest(parameter_name=parameter_name):
+                parameters = specimen(parameter_fixture).read_bytes()
+                data = specimen(data_fixture).read_bytes()
+                inspection_budget = len(parameters) + len(data) - 1
+                parameter_member = str(PurePosixPath("experiment", parameter_name))
+                data_member = str(PurePosixPath("experiment", data_name))
+
+                self.archive([
+                    (parameter_member, parameters),
+                    (data_member, data),
+                ])
+                access = SourceAccess(self.snapshots, self.root, max_scope_bytes=inspection_budget)
+                facts = InputSession(token_key=b"test" * 8).discover(
+                    access, CONTEXT, SourceRef("upload:sample", parameter_member),
+                )
+
+                self.assertFalse(facts.complete)
+                self.assertEqual((), facts.representations)
+                self.assert_issue_mentions(
+                    facts, SourceRef("upload:sample", data_member),
+                    f"{inspection_budget=}", "exceed",
+                )
+
     def test_exact_native_state_and_resources_share_one_expanded_byte_budget(self):
         with ZipFile(specimen('resource-embedded.nmrium.zip')) as fixture_archive:
             state_bytes = fixture_archive.read('state.json')
@@ -48,11 +80,11 @@ class ResourceBudgetTests(InputCase):
             SourceRef('upload:sample', 'state.json'),
         )
 
-        self.assertFalse(facts['complete'])
-        resource = {'upload_ref': 'upload:sample', 'member': 'data/authored-proton/proton.jdx'}
+        self.assertFalse(facts.complete)
+        resource = SourceRef('upload:sample', 'data/authored-proton/proton.jdx')
 
         self.assert_issue_mentions(facts, resource, f'{inspection_budget=}', 'exceed')
-        self.assertFalse(any((resource in item['sources']) for item in facts['representations']))
+        self.assertFalse(any((resource in item.sources) for item in facts.representations))
 
     def test_failed_companion_reads_still_consume_the_expanded_byte_budget(self):
         with ZipFile(specimen('resource-embedded.nmrium.zip')) as fixture_archive:
@@ -100,14 +132,48 @@ class ResourceBudgetTests(InputCase):
 
         second_resource = SourceRef('upload:sample', 'data/second-proton/proton.jdx')
 
-        self.assertFalse(facts['complete'])
-
-        state = {'upload_ref': 'upload:sample', 'member': 'state.json'}
-        self.assert_issue_mentions(facts, state, 'unavailable resource')
+        self.assertFalse(facts.complete)
+        self.assert_issue_mentions(facts, first_resource, 'integrity')
 
         self.assert_issue_mentions(
             facts,
-            {'upload_ref': second_resource.upload_ref, 'member': second_resource.member},
+            second_resource,
             f'{inspection_budget=}',
             'exceed',
         )
+
+    def test_a_late_companion_budget_failure_keeps_earlier_reads_and_selection_ids(self):
+        with ZipFile(specimen('resource-embedded.nmrium.zip')) as fixture_archive:
+            document = json.loads(fixture_archive.read('state.json'))
+            proton_bytes = fixture_archive.read('data/authored-proton/proton.jdx')
+
+        second_spectrum = deepcopy(document['data']['spectra'][0])
+        second_spectrum['id'] = 'second-spectrum'
+        second_spectrum['selector']['root'] = 'second-proton'
+        document['data']['spectra'].append(second_spectrum)
+        state_bytes = json.dumps(document).encode()
+
+        self.archive([
+            ('state.json', state_bytes),
+            ('data/authored-proton/proton.jdx', proton_bytes),
+            ('data/second-proton/proton.jdx', proton_bytes),
+        ])
+
+        session = InputSession(token_key=b'test' * 8)
+        scope = SourceRef('upload:sample', 'state.json')
+        full = session.discover(self.access(), CONTEXT, scope)
+        budget_bytes = len(state_bytes) + 2 * len(proton_bytes) - 1
+        access = SourceAccess(self.snapshots, self.root, max_scope_bytes=budget_bytes)
+        partial = session.discover(access, CONTEXT, scope)
+        first_resource = SourceRef('upload:sample', 'data/authored-proton/proton.jdx')
+        failed_resource = SourceRef('upload:sample', 'data/second-proton/proton.jdx')
+        full_choices = {item.id for item in full.representations if first_resource in item.sources}
+        kept_choices = {item.id for item in partial.representations if first_resource in item.sources}
+
+        self.assertTrue(full_choices)
+        self.assertEqual(full_choices, kept_choices)
+        self.assertFalse(partial.complete)
+        self.assert_issue_mentions(partial, failed_resource, 'exceed')
+
+        for choice in partial.representations:
+            session.resolve(access, CONTEXT, choice.id)

@@ -11,6 +11,7 @@ import stat
 import struct
 from zipfile import BadZipFile, ZipExtFile, ZipFile, ZipInfo, is_zipfile
 import zlib
+from nmr_diagnostics import Sensitivity, sensitivity
 
 from nmr_input.refs import SourceRef
 from nmr_input.errors import InputReadError
@@ -38,10 +39,11 @@ class ScopeLimitError(InputReadError):
 
     def __init__(self, source: SourceRef, inspection_budget: int):
         super().__init__(
-            f"Cannot read this source because the combined reads would exceed {inspection_budget=}."
+            t"Cannot read this source because the combined reads would exceed {inspection_budget=}."
         )
 
         self.source = source
+        self.inspection_budget = inspection_budget
 
 
 class ScopeReader:
@@ -62,6 +64,7 @@ class ScopeReader:
         self._members_by_name = members
         self._remaining = access.max_scope_bytes
 
+    @sensitivity(Sensitivity.INPUT, independent=True)
     def read(self, source: SourceRef) -> ReadSource:
         (entry, member_info) = self._entry(source)
 
@@ -132,22 +135,25 @@ class SourceAccess:
     @contextmanager
     def scope_reader(self, source: SourceRef):
         """Admit one inventory and reuse its archive index for the inspection."""
-        contents = self._upload(source.upload_ref)
 
-        if (source.member is None) and not is_zipfile(BytesIO(contents)):
-            entries = (SourceEntry(source, len(contents)),)
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            contents = self._upload(source.upload_ref)
 
-            yield ScopeReader(self, source, entries)
+            if (source.member is None) and not is_zipfile(BytesIO(contents)):
+                entries = (SourceEntry(source, len(contents)),)
 
-            return
+                yield ScopeReader(self, source, entries)
 
-        with self._archive(contents) as archive:
-            member_infos = archive.infolist()
-            members_by_name = _member_index(member_infos)
-            entries = self._scope_entries(source, member_infos, members_by_name)
+                return
 
-            yield ScopeReader(self, source, entries, archive, members_by_name)
+            with self._archive(contents) as archive:
+                member_infos = archive.infolist()
+                members_by_name = _member_index(member_infos)
+                entries = self._scope_entries(source, member_infos, members_by_name)
 
+                yield ScopeReader(self, source, entries, archive, members_by_name)
+
+    @sensitivity(Sensitivity.INPUT, independent=True)
     def scope(self, source: SourceRef) -> tuple[SourceEntry, ...]:
         """Enumerate a root scope or admit one exact member without format policy."""
         contents = self._upload(source.upload_ref)
@@ -166,6 +172,7 @@ class SourceAccess:
 
             return self._scope_entries(source, member_infos, _member_index(member_infos))
 
+    @sensitivity(Sensitivity.INPUT)
     def _scope_entries(
         self,
         source: SourceRef,
@@ -191,8 +198,10 @@ class SourceAccess:
         )
 
         if sum(entry.byte_length for entry in entries) > self.max_scope_bytes:
+            inspection_budget = self.max_scope_bytes
+
             raise InputReadError(
-                f"Cannot inspect this ZIP: its members exceed the {self.max_scope_bytes}-byte inspection limit"
+                t"Cannot inspect this ZIP: its members exceed {inspection_budget=} bytes."
             )
 
         member_listing = {
@@ -214,6 +223,7 @@ class SourceAccess:
 
         return entries
 
+    @sensitivity(Sensitivity.INPUT, independent=True)
     def read(self, source: SourceRef, *, scope_bytes: int | None = None) -> ReadSource:
         """Read one admitted object once, enforcing the decoder byte limit."""
 
@@ -228,8 +238,10 @@ class SourceAccess:
             bytes_read += len(chunk)
 
             if bytes_read > self.max_member_bytes:
+                member_budget_bytes = self.max_member_bytes
+
                 raise InputReadError(
-                    f"Cannot read the selected source: its contents exceed the {self.max_member_bytes}-byte per-source limit"
+                    t"Cannot read the selected source: {bytes_read=} exceeds {member_budget_bytes=}."
                 )
 
             if (scope_bytes is not None) and (bytes_read > scope_bytes):
@@ -256,19 +268,21 @@ class SourceAccess:
     @contextmanager
     def open(self, source: SourceRef):
         """Open selected bytes, rejecting ambiguous or nonregular ZIP members."""
-        contents = self._upload(source.upload_ref)
 
-        if source.member is None:
-            with BytesIO(contents) as stream:
-                yield stream
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            contents = self._upload(source.upload_ref)
 
-            return
+            if source.member is None:
+                with BytesIO(contents) as stream:
+                    yield stream
 
-        with self._archive(contents) as archive:
-            member_info = self._member(archive, source.member)
+                return
 
-            with self._member_stream(archive, member_info) as stream:
-                yield stream
+            with self._archive(contents) as archive:
+                member_info = self._member(archive, source.member)
+
+                with self._member_stream(archive, member_info) as stream:
+                    yield stream
 
     @contextmanager
     def _member_stream(self, archive: ZipFile, member_info: ZipInfo):
@@ -344,6 +358,7 @@ class SourceAccess:
     def _member(self, archive: ZipFile, zip_member_name: str) -> ZipInfo:
         return self._indexed_member(_member_index(archive.infolist()), zip_member_name)
 
+    @sensitivity(Sensitivity.INPUT)
     def _indexed_member(
         self,
         members_by_name: dict[str, tuple[ZipInfo, ...]] | None,
@@ -353,11 +368,8 @@ class SourceAccess:
         matching_member_count = len(matching_members)
 
         if matching_member_count != 1:
-            if len(zip_member_name) > 160:
-                zip_member_name = zip_member_name[:157] + "..."
-
             raise InputReadError(
-                f"Cannot select {zip_member_name=} because {matching_member_count=}."
+                t"Cannot select {zip_member_name=} because {matching_member_count=}."
             )
 
         member_info = matching_members[0]
@@ -370,9 +382,11 @@ class SourceAccess:
             raise InputReadError("Cannot read the selected ZIP member: its contents are encrypted")
 
         if member_info.file_size > self.max_member_bytes:
+            declared_member_bytes = member_info.file_size
+            member_budget_bytes = self.max_member_bytes
+
             raise InputReadError(
-                f"Cannot read the selected ZIP member: its declared size exceeds the "
-                f"{self.max_member_bytes}-byte per-source limit"
+                t"Cannot read the selected ZIP member: {declared_member_bytes=} exceeds {member_budget_bytes=}."
             )
 
         return member_info

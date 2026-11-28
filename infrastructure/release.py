@@ -99,7 +99,6 @@ def check_derived(artifacts, version, repo):
         wheel.name + '.metadata': metadata,
         f'nmr_input-{version}-simple.html': listing_bytes(wheel, version, repo, metadata),
         'qualification.lock': (ROOT / 'builds/package/wheelhouse.lock').read_bytes(),
-        'compatibility.lock': (ROOT / 'builds/package-py313/wheelhouse.lock').read_bytes(),
     }
 
     for (name, contents) in expected.items():
@@ -127,11 +126,11 @@ def build(*, release=False):
     print(f'Preparing artifacts in {output}', flush=True)
     endpoint = docker_endpoint()
     pool = Path(choose('WHEELHOUSE')).expanduser().resolve(strict=True)
-    scratch_root = ROOT / 'tmp/build'
+    scratch_root = ROOT / 'tmp'
 
     scratch_root.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix='run-', dir=scratch_root) as temporary:
+    with tempfile.TemporaryDirectory(prefix='build-run-', dir=scratch_root) as temporary:
         temporary = Path(temporary)
         source = ROOT
 
@@ -167,13 +166,6 @@ def build(*, release=False):
 
             archive.extractall(artifacts, filter='data')
 
-        with (output / 'qualification.log').open('ab') as log:
-            status = run_package('qualify', source=source, candidate=artifacts, profile='package-py313',
-                                 log=log, endpoint=endpoint, pool=pool)
-
-        if status:
-            raise InputError(f'Python 3.13 qualification failed; see {output / "qualification.log"}.')
-
         wheel = artifacts / f'nmr_input-{version}-py3-none-any.whl'
 
         with zipfile.ZipFile(wheel) as archive:
@@ -181,11 +173,10 @@ def build(*, release=False):
 
         (artifacts / (wheel.name + '.metadata')).write_bytes(metadata)
         shutil.copyfile(ROOT / 'builds/package/wheelhouse.lock', artifacts / 'qualification.lock')
-        shutil.copyfile(ROOT / 'builds/package-py313/wheelhouse.lock', artifacts / 'compatibility.lock')
 
         record = {'version': version, 'source_revision': revision, 'release': release,
-                  'runtime': tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text()),
-                  'compatibility_runtime': tomllib.loads((ROOT / 'builds/package-py313/runtime.toml').read_text())}
+                  'source_dirty': bool(git('status', '--porcelain')),
+                  'runtime': tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text())}
 
         if release:
             record['repository'] = repo
@@ -222,7 +213,7 @@ def publish():
 
         names = {f'nmr_input-{version}-py3-none-any.whl', f'nmr_input-{version}.tar.gz',
                  f'nmr_input-{version}-py3-none-any.whl.metadata',
-                 f'nmr_input-{version}-simple.html', 'qualification.lock', 'compatibility.lock', 'release.json'}
+                 f'nmr_input-{version}-simple.html', 'qualification.lock', 'release.json'}
 
         expected_paths = {('artifacts/' + name) for name in names} | {'qualification.log', 'release-notes.md'}
 
@@ -263,9 +254,6 @@ def publish():
 
         if record.get('runtime') != tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text()):
             raise InputError('Candidate runtime differs from the committed build environment.')
-
-        if record.get('compatibility_runtime') != tomllib.loads((ROOT / 'builds/package-py313/runtime.toml').read_text()):
-            raise InputError('Candidate compatibility runtime differs from the committed build environment.')
 
         check_derived(snapshot / 'artifacts', version, repo)
         (notes,) = (ROOT / 'notes').glob(f'[0-9][0-9][0-9]_release_{tag}.md')

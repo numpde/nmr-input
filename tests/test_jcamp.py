@@ -5,7 +5,10 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+from nmr_diagnostics import Sensitivity, render, snapshot
 
+from nmr_input.errors import SpectrumReadError
+from nmr_input.fid import process_jcamp_fid
 from nmr_input.jcamp import read_jcamp_spectrum
 
 FIXTURES = Path(__file__).resolve().parent / 'fixtures'
@@ -15,6 +18,48 @@ HZ_XYDATA_SPECTRUM = FIXTURES / 'secs-repro/jcamp/encoded-fix/encoded-fix.jdx'
 
 
 class JcampReaderTests(unittest.TestCase):
+    def test_fid_parameter_errors_preserve_the_parameter_and_native_cause(self):
+        contents = (FIXTURES / 'secs-repro/jcamp/fid/fid.jdx').read_text()
+
+        for replacement, reason in (
+            ("", "unavailable"),
+            ("##$SW=not-a-number\n", "not numeric"),
+            ("##$SW=nan\n", "not finite"),
+        ):
+            with self.subTest(reason=reason):
+                path = self._write_variant(contents.replace("##$SW=12\n", replacement, 1))
+
+                with self.assertRaises(SpectrumReadError) as caught:
+                    process_jcamp_fid(path)
+
+                rendered = render(caught.exception, allowed=frozenset({Sensitivity.INPUT}))
+
+                self.assertIn("parameter_name='$SW'", rendered)
+                self.assertIn(reason, rendered)
+                self.assertNotIn("$SW", str(caught.exception))
+
+                if reason == "not numeric":
+                    self.assertIsInstance(caught.exception.__cause__, ValueError)
+
+    def test_declared_point_count_mismatch_retains_counts_after_the_read_scope_exits(self):
+        contents = JCAMP_SPECTRUM.read_text().replace("##NPOINTS=8192", "##NPOINTS=8193", 1)
+
+        with self.assertRaises(SpectrumReadError) as caught:
+            read_jcamp_spectrum(self._write_variant(contents))
+
+        self.assertIsInstance(caught.exception, ValueError)
+
+        evidence = snapshot(caught.exception)
+
+        self.assertIn(
+            "expected_points=8193 but got_points=8192",
+            render(evidence, allowed=frozenset({Sensitivity.INPUT})),
+        )
+
+        self.assertNotIn("8193", str(caught.exception))
+        self.assertNotIn("8192", str(caught.exception))
+        self.assertIn("[withheld]", render(evidence))
+
     def test_unknown_data_class_names_supported_formats_without_echoing_file_text(self):
         contents = JCAMP_SPECTRUM.read_text()
 
@@ -58,8 +103,10 @@ class JcampReaderTests(unittest.TestCase):
             "##.OBSERVE FREQUENCY=400\n", "", 1,
         )
 
-        with self.assertRaisesRegex(ValueError, "OBSERVEFREQUENCY"):
+        with self.assertRaises(SpectrumReadError) as caught:
             read_jcamp_spectrum(self._write_variant(contents))
+
+        self.assertIn("OBSERVEFREQUENCY", render(caught.exception, allowed=frozenset({Sensitivity.INPUT})))
 
     def test_ntuples_encoded_rows_preserve_the_axis_and_values(self):
         encodings = {

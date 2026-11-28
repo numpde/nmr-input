@@ -8,8 +8,9 @@ import json
 from pathlib import Path
 import secrets
 
-from nmr_input.access import ReadSource, ScopeLimitError, SourceAccess
+from nmr_input.access import ReadSource, SourceAccess
 from nmr_input.errors import InputReadError
+from nmr_input.inspection import InspectionIssue, Inventory, Representation
 
 from nmr_input.formats import (
     DiscoveredRepresentation,
@@ -23,7 +24,6 @@ from nmr_input.source import DecodedSpectrum
 
 
 _TOKEN_PREFIX = "nmr-input-v1."
-_MAX_INVENTORY_BYTES = 256 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +50,7 @@ class InputSession:
         self._context_ref: str | None = None
         self._claims: dict[str, DiscoveredRepresentation] = {}
 
-    def discover(self, access: SourceAccess, context_ref: str, scope: SourceRef) -> dict:
+    def discover(self, access: SourceAccess, context_ref: str, scope: SourceRef) -> Inventory:
         """Return every recognized representation in the requested source scope."""
 
         if context_ref != self._context_ref:
@@ -62,6 +62,7 @@ class InputSession:
             read_sources: list[ReadSource] = []
             issues = []
             complete = True
+            companion_issues = ()
 
             for entry in reader.entries:
                 try:
@@ -69,17 +70,23 @@ class InputSession:
                 except InputReadError as error:
                     complete = False
 
-                    issues.append({"source": source_document(entry.source), "reason": str(error)})
+                    issues.append(InspectionIssue(entry.source, error))
 
             if (scope.member is not None) and read_sources:
-                try:
-                    read_sources.extend(read_declared_companions(reader, read_sources[0]))
-                except ScopeLimitError as error:
-                    complete = False
+                companions = read_declared_companions(reader, read_sources[0])
 
-                    issues.append({"source": source_document(error.source), "reason": str(error)})
+                read_sources.extend(companions.reads)
+                companion_issues = companions.issues
 
-        (discovered_representations, discovery_issues) = discover_representations(access, read_sources)
+        (discovered_representations, discovery_issues) = discover_representations(
+            access,
+            read_sources,
+            companion_issues,
+        )
+
+        for issue in companion_issues:
+            if issue not in discovery_issues:
+                discovery_issues.append(issue)
 
         if discovery_issues:
             complete = False
@@ -95,34 +102,23 @@ class InputSession:
 
         for representation in discovered_representations:
             representations.append(
-                {
-                    "id": representation_ids[representation.key],
-                    "kind": representation.kind,
-                    "sources": [
-                        source_document(component.source)
+                Representation(
+                    id=representation_ids[representation.key],
+                    kind=representation.kind,
+                    sources=tuple(
+                        component.source
                         for component in representation.components
-                    ],
-                    "metadata": deepcopy(representation.metadata),
-                    "related_ids": [
+                    ),
+                    metadata=deepcopy(representation.metadata),
+                    related_ids=tuple(
                         representation_ids[related_key]
                         for related_key in representation.related_keys
                         if related_key in representation_ids
-                    ],
-                },
+                    ),
+                ),
             )
 
-        inventory = {"representations": representations, "complete": complete, "issues": issues}
-
-        inventory_json = json.dumps(inventory, ensure_ascii=False, separators=(",", ":"))
-        inventory_size_bytes = len(inventory_json.encode("utf-8"))
-
-        if inventory_size_bytes > _MAX_INVENTORY_BYTES:
-            raise InputReadError(
-                f"Cannot inspect this source: its discovered representation inventory exceeds the "
-                f"{_MAX_INVENTORY_BYTES}-byte result limit; inspect an exact member to narrow the scope"
-            )
-
-        return inventory
+        return Inventory(tuple(representations), complete, tuple(issues))
 
     def _register(self, context_ref: str, representation: DiscoveredRepresentation) -> str:
         identity_document = {

@@ -79,9 +79,10 @@ def mount(source, destination):
     return ['--mount', f'type=bind,src={source},dst={destination},readonly']
 
 
-def run_package(lane="test", *, source=ROOT, archive=None, log=None, profile="package", candidate=None,
+def run_package(lane="test", *, source=ROOT, archive=None, log=None,
                 endpoint=None, pool=None):
-    config = tomllib.loads((ROOT / 'builds' / profile / 'runtime.toml').read_text())
+    config = tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text())
+
     endpoint = endpoint or docker_endpoint()
     pool = Path(pool if pool is not None else choose('WHEELHOUSE')).expanduser().resolve(strict=True)
 
@@ -97,11 +98,11 @@ def run_package(lane="test", *, source=ROOT, archive=None, log=None, profile="pa
         if hashlib.file_digest(stream, 'sha256').hexdigest() != config['wheelhouse']['sha256']:
             raise InputError(f'Wheelhouse checksum differs from builds/package/runtime.toml: {tool}.')
 
-    scratch = ROOT / 'tmp' / lane
+    scratch = ROOT / 'tmp'
 
     scratch.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix='run-', dir=scratch) as directory:
+    with tempfile.TemporaryDirectory(prefix=lane + '-run-', dir=scratch) as directory:
         client = Path(directory)
 
         (client / 'config.json').write_text('{}\n')
@@ -125,13 +126,10 @@ def run_package(lane="test", *, source=ROOT, archive=None, log=None, profile="pa
             (source / 'src', '/work/src'), (source / 'tests', '/work/tests'),
             (source / 'pyproject.toml', '/work/pyproject.toml'),
             (ROOT / 'containers/package/run.py', '/run_package.py'),
-            (ROOT / 'builds' / profile / 'wheelhouse.lock', '/wheelhouse.lock'),
+            (ROOT / 'builds/package/wheelhouse.lock', '/wheelhouse.lock'),
             (tool, '/wheelhouse.pyz'), (pool, '/wheels'),
         ]:
             args += mount(input_path, destination)
-
-        if candidate is not None:
-            args += mount(candidate, '/candidate')
 
         for name in ('README.md', 'LICENSE'):
             if (source / name).exists():

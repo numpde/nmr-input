@@ -1,6 +1,7 @@
 """Scientific failures in the reviewed real Bruker corpus."""
 
 from tests.cheminfo import CheminfoCase
+from nmr_input.refs import SourceRef
 
 
 class CheminfoDiscoveryFailures(CheminfoCase):
@@ -15,10 +16,10 @@ class CheminfoDiscoveryFailures(CheminfoCase):
                 self.fixture('zipped/' + path)
                 facts = self.discover()
 
-                self.assertFalse(facts['complete'])
-                self.assertFalse(any((item['kind'] == 'fid') for item in facts['representations']))
+                self.assertFalse(facts.complete)
+                self.assertFalse(any((item.kind == 'fid') for item in facts.representations))
 
-                self.assert_issue_mentions(facts, {'upload_ref': 'upload:sample', 'member': member},
+                self.assert_issue_mentions(facts, SourceRef('upload:sample', member),
                                           'digital-filter', 'unsupported')
 
     def test_mutated_real_pair_reports_missing_parameters_or_truncated_data(self):
@@ -32,13 +33,12 @@ class CheminfoDiscoveryFailures(CheminfoCase):
                 self.archive(changed)
                 facts = self.discover()
 
-                self.assertFalse(facts['complete'])
-                self.assertEqual(facts['representations'], [])
+                self.assertFalse(facts.complete)
+                self.assertEqual(facts.representations, ())
 
-                self.assert_issue_mentions(facts, {'upload_ref': 'upload:sample',
-                                          'member': '1/pdata/1/1r'},
+                self.assert_issue_mentions(facts, SourceRef('upload:sample', '1/pdata/1/1r'),
                                           *('procs', 'unavailable') if mutation == 'missing-procs'
-                                          else ('1r', 'incomplete'))
+                                          else ('expected_points=32768', 'got_points=32767'))
 
     def test_split_real_pair_cannot_borrow_a_companion_from_another_upload(self):
         (data, parameters) = self.processed_members('zipped/aspirin-1h-processed.zip')
@@ -48,8 +48,8 @@ class CheminfoDiscoveryFailures(CheminfoCase):
         self.discover('upload:parameters')
         facts = self.discover('upload:data')
 
-        self.assertFalse(facts['complete'])
-        self.assertEqual(facts['representations'], [])
+        self.assertFalse(facts.complete)
+        self.assertEqual(facts.representations, ())
 
-        self.assert_issue_mentions(facts, {'upload_ref': 'upload:data', 'member': data[0]},
+        self.assert_issue_mentions(facts, SourceRef('upload:data', data[0]),
                                   'procs', 'unavailable')

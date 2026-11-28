@@ -1,0 +1,21 @@
+[project]
+name = "nmr-input-package-qualification"
+version = "0.0.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "nmr-diagnostics==0.1.0a9",
+    "nmrglue==0.11",
+    "numpy==2.3.5",
+    "pillow==13.0.0",
+    "rdkit==2025.9.4",
+    "scipy==1.16.3",
+    "setuptools==84.1.0",
+]
+
+[tool.wheelhouse]
+index = "https://pypi.org/simple"
+
+# Development candidate, qualified locally; no published URL is claimed.
+[tool.wheelhouse.sources.nmr-diagnostics]
+path = "/wheels/nmr_diagnostics-0.1.0a9-py3-none-any.whl"
+sha256 = "84f03c0958eed09bf731baf368f317fade06929e2c3449e60891ab62b2f9c070"

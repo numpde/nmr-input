@@ -3,6 +3,7 @@
 import struct
 
 from tests.helpers import specimen, InputCase
+from nmr_input.refs import SourceRef
 
 
 class VendorCompanionTests(InputCase):
@@ -10,14 +11,14 @@ class VendorCompanionTests(InputCase):
         self.upload('truncated.jdf', contents=specimen('synthetic.jdf').read_bytes()[:4096])
         facts = self.discover()
 
-        self.assertFalse(facts['complete'])
+        self.assertFalse(facts.complete)
 
         self.assert_issue_mentions(
-            facts, {'upload_ref': 'upload:sample', 'member': None},
+            facts, SourceRef('upload:sample', None),
             'incomplete', 'spectrum data')
 
     def test_jeol_dimension_and_axis_unit_are_read_from_the_file(self):
-        for (offset, value, evidence) in ((12, 2, '2D'), (33, 13, 'not in ppm')):
+        for (offset, value, evidence) in ((12, 2, 'dimension=2'), (33, 13, 'axis_unit=13')):
             with self.subTest(offset=offset):
                 contents = bytearray(specimen('synthetic.jdf').read_bytes())
                 contents[offset] = value
@@ -25,11 +26,11 @@ class VendorCompanionTests(InputCase):
                 self.upload('unsupported.jdf', contents=bytes(contents))
                 facts = self.discover()
 
-                self.assertFalse(facts['complete'])
-                self.assertEqual(facts['representations'], [])
+                self.assertFalse(facts.complete)
+                self.assertEqual(facts.representations, ())
 
                 self.assert_issue_mentions(
-                    facts, {'upload_ref': 'upload:sample', 'member': None}, evidence)
+                    facts, SourceRef('upload:sample', None), evidence)
 
     def test_unqualified_vendor_fid_processing_profiles_are_reported(self):
         cases = (
@@ -50,9 +51,9 @@ class VendorCompanionTests(InputCase):
 
                 facts = self.discover()
 
-                self.assertFalse(facts['complete'])
-                self.assertEqual(facts['representations'], [])
-                self.assertTrue(any((evidence in issue['reason']) for issue in facts['issues']))
+                self.assertFalse(facts.complete)
+                self.assertEqual(facts.representations, ())
+                self.assertTrue(any((evidence in self.issue_text(issue)) for issue in facts.issues))
                 self.snapshots.clear()
 
     def test_nonfinite_or_zero_vendor_metadata_is_a_localized_input_issue(self):
@@ -70,11 +71,11 @@ class VendorCompanionTests(InputCase):
                 self.archive(members)
                 facts = self.discover()
 
-                self.assertFalse(facts['complete'])
-                self.assertEqual(facts['representations'], [])
+                self.assertFalse(facts.complete)
+                self.assertEqual(facts.representations, ())
 
-                self.assertTrue(any(('malformed or incomplete' in issue['reason'])
-                                    for issue in facts['issues']))
+                self.assertTrue(any(('malformed or incomplete' in self.issue_text(issue))
+                                    for issue in facts.issues))
 
                 self.snapshots.clear()
 
@@ -82,23 +83,24 @@ class VendorCompanionTests(InputCase):
         parameters = specimen('bruker-procs.txt').read_text()
 
         cases = (
-            ('empty', b'', parameters),
-            ('truncated', specimen('bruker-1r.bin').read_bytes()[:-1], parameters),
+            ('empty', b'', parameters, ('got_points=0', 'at least two')),
+            ('truncated', specimen('bruker-1r.bin').read_bytes()[:-1], parameters, ('could not be decoded', 'ValueError')),
             ('nonfinite', struct.pack('<2d', float('nan'), 1.0),
-             parameters.replace('##$SI= 64', '##$SI= 2').replace('##$DTYPP= 0', '##$DTYPP= 2')),
+             parameters.replace('##$SI= 64', '##$SI= 2').replace('##$DTYPP= 0', '##$DTYPP= 2'),
+             ('nonfinite_intensity_count=1',)),
         )
 
-        for (name, data, procs) in cases:
+        for (name, data, procs, evidence) in cases:
             with self.subTest(name=name):
                 self.archive([('experiment/1r', data), ('experiment/procs', procs.encode())])
                 facts = self.discover()
 
-                self.assertFalse(facts['complete'])
-                self.assertEqual(facts['representations'], [])
+                self.assertFalse(facts.complete)
+                self.assertEqual(facts.representations, ())
 
                 self.assert_issue_mentions(
-                    facts, {'upload_ref': 'upload:sample', 'member': 'experiment/1r'},
-                    '1r', 'malformed or incomplete')
+                    facts, SourceRef('upload:sample', 'experiment/1r'),
+                    *evidence)
 
                 self.snapshots.clear()
 
@@ -112,11 +114,11 @@ class VendorCompanionTests(InputCase):
 
         facts = self.discover()
 
-        self.assertFalse(facts['complete'])
-        self.assertEqual(facts['representations'], [])
+        self.assertFalse(facts.complete)
+        self.assertEqual(facts.representations, ())
 
         self.assert_issue_mentions(
-            facts, {'upload_ref': 'upload:sample', 'member': 'experiment/procs'},
+            facts, SourceRef('upload:sample', 'experiment/procs'),
             'procs', 'malformed or incomplete')
 
     def test_processed_bruker_discovery_preserves_nonproton_metadata(self):
@@ -129,7 +131,7 @@ class VendorCompanionTests(InputCase):
 
         facts = self.discover()
 
-        self.assertTrue(facts['complete'])
+        self.assertTrue(facts.complete)
         self.one(facts, nucleus='13C')
 
     def test_processed_bruker_discovery_preserves_unknown_nucleus_and_decoder_defaults(self):
@@ -146,13 +148,13 @@ class VendorCompanionTests(InputCase):
 
         facts = self.discover()
 
-        self.assertTrue(facts['complete'])
+        self.assertTrue(facts.complete)
         item = self.one(facts, nucleus=None)
 
-        self.assertIsNone(item['metadata']['nucleus'])
+        self.assertIsNone(item.metadata['nucleus'])
 
     def missing_procs(self, facts, source):
-        self.assertFalse(facts['complete'])
+        self.assertFalse(facts.complete)
         self.assert_issue_mentions(facts, source, 'unavailable', 'procs')
 
     def test_separate_uploads_do_not_supply_implicit_bruker_companions(self):
@@ -163,12 +165,12 @@ class VendorCompanionTests(InputCase):
             with self.subTest(upload=ref):
                 facts = self.discover(ref)
 
-                for item in facts['representations']:
-                    self.assertTrue(all((source['upload_ref'] == ref) for source in item['sources']))
+                for item in facts.representations:
+                    self.assertTrue(all((source.upload_ref == ref) for source in item.sources))
 
         facts = self.discover('upload:data')
 
-        self.missing_procs(facts, {'upload_ref': 'upload:data', 'member': 'sample/pdata/1/1r'})
+        self.missing_procs(facts, SourceRef('upload:data', 'sample/pdata/1/1r'))
 
     def test_other_experiment_parameters_do_not_complete_a_bruker_pair(self):
         self.archive([('sample/1/pdata/1/1r', specimen('bruker-1r.bin').read_bytes()),
@@ -176,12 +178,12 @@ class VendorCompanionTests(InputCase):
 
         facts = self.discover()
 
-        for item in facts['representations']:
-            experiments = {source['member'].split('/')[1] for source in item['sources']}
+        for item in facts.representations:
+            experiments = {source.member.split('/')[1] for source in item.sources}
 
             self.assertLessEqual(len(experiments), 1, 'A representation combined separate experiments')
 
-        self.missing_procs(facts, {'upload_ref': 'upload:sample', 'member': 'sample/1/pdata/1/1r'})
+        self.missing_procs(facts, SourceRef('upload:sample', 'sample/1/pdata/1/1r'))
 
     def test_truncated_varian_data_reports_the_affected_member(self):
         self.archive([('sample/fid', specimen('varian-fid.bin').read_bytes()[:60]),
@@ -189,10 +191,10 @@ class VendorCompanionTests(InputCase):
 
         facts = self.discover()
 
-        self.assertFalse(facts['complete'])
+        self.assertFalse(facts.complete)
 
         self.assert_issue_mentions(
-            facts, {'upload_ref': 'upload:sample', 'member': 'sample/fid'},
+            facts, SourceRef('upload:sample', 'sample/fid'),
             'incomplete', 'FID data')
 
     def test_truncated_bruker_and_malformed_vendor_parameters_are_partial(self):
@@ -208,9 +210,9 @@ class VendorCompanionTests(InputCase):
                 self.archive([('sample/fid', fid), (f'sample/{parameter}', parameters)])
                 facts = self.discover()
 
-                self.assertFalse(facts['complete'])
+                self.assertFalse(facts.complete)
 
-                self.assertTrue(any((evidence.lower() in issue['reason'].lower())
-                                    for issue in facts['issues']))
+                self.assertTrue(any((evidence.lower() in self.issue_text(issue).lower())
+                                    for issue in facts.issues))
 
                 self.snapshots.clear()

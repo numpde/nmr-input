@@ -1,5 +1,5 @@
-# Keep the Python ABI and scientific dependency versions used by the SECS input tests.
-image = "docker.io/library/python:3.12.16-slim-bookworm@sha256:623674a14ef93d052bb9b0de4dbf5f28eb578a35263838941cc8aa43213c1487"
+# Python 3.14 supplies deferred Template messages; RDKit needs the glibc runtime.
+image = "docker.io/library/python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d"
 
 [wheelhouse]
 name = "wheelhouse-0.2.0.pyz"

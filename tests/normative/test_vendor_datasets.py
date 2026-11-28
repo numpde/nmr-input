@@ -1,6 +1,7 @@
 """Vendor companions retain their experiment paths and processing alternatives."""
 
 from tests.helpers import specimen, InputCase
+from nmr_input.refs import SourceRef
 
 
 class VendorDatasetTests(InputCase):
@@ -8,13 +9,13 @@ class VendorDatasetTests(InputCase):
         self.upload('synthetic.jdf')
         facts = self.discover()
 
-        self.assertEqual(len(facts['representations']), 1)
+        self.assertEqual(len(facts.representations), 1)
         item = self.one(facts)
 
-        self.assertEqual(item['metadata']['points'], 64)
-        self.assertEqual(item['metadata']['dimension'], 1)
-        self.assertEqual(float(item['metadata']['frequency_mhz']), 400)
-        self.assertEqual(item['sources'], [{'upload_ref': 'upload:sample', 'member': None}])
+        self.assertEqual(item.metadata['points'], 64)
+        self.assertEqual(item.metadata['dimension'], 1)
+        self.assertEqual(float(item.metadata['frequency_mhz']), 400)
+        self.assertEqual(item.sources, (SourceRef('upload:sample', None),))
 
     def processed(self, prefix='sample/1/pdata/1'):
         return [(f'{prefix}/1r', specimen('bruker-1r.bin').read_bytes()),
@@ -24,15 +25,15 @@ class VendorDatasetTests(InputCase):
         self.archive(self.processed())
         facts = self.discover()
 
-        self.assertTrue(facts['complete'])
-        self.assertEqual(facts['issues'], [])
+        self.assertTrue(facts.complete)
+        self.assertEqual(facts.issues, ())
         item = self.one(facts)
 
-        self.assertEqual(item['metadata']['points'], 64)
-        self.assertEqual(item['metadata']['dimension'], 1)
-        self.assertEqual(float(item['metadata']['frequency_mhz']), 400)
+        self.assertEqual(item.metadata['points'], 64)
+        self.assertEqual(item.metadata['dimension'], 1)
+        self.assertEqual(float(item.metadata['frequency_mhz']), 400)
 
-        self.assertEqual({source['member'] for source in item['sources']},
+        self.assertEqual({source.member for source in item.sources},
                          {'sample/1/pdata/1/1r', 'sample/1/pdata/1/procs'})
 
     def test_exact_bruker_members_resolve_only_their_declared_companions(self):
@@ -44,7 +45,7 @@ class VendorDatasetTests(InputCase):
             with self.subTest(selected=selected):
                 item = self.one(self.discover(member=selected))
 
-                self.assertEqual({source['member'] for source in item['sources']},
+                self.assertEqual({source.member for source in item.sources},
                                  {'sample/1/pdata/1/1r', 'sample/1/pdata/1/procs'})
 
     def test_complete_processed_bruker_dataset_is_one_choice(self):
@@ -53,11 +54,11 @@ class VendorDatasetTests(InputCase):
         self.archive(members)
         facts = self.discover()
 
-        self.assertEqual(len(facts['representations']), 1)
+        self.assertEqual(len(facts.representations), 1)
         item = self.one(facts)
 
-        self.assertEqual(item['metadata']['points'], 64)
-        sources = {source['member'] for source in item['sources']}
+        self.assertEqual(item.metadata['points'], 64)
+        sources = {source.member for source in item.sources}
 
         self.assertTrue({'sample/1/pdata/1/1r', 'sample/1/pdata/1/procs'} <= sources)
         self.assertTrue(sources <= {name for (name, _) in members})
@@ -71,19 +72,19 @@ class VendorDatasetTests(InputCase):
                 self.archive(members)
                 facts = self.discover()
 
-                self.assertEqual(len(facts['representations']), 1)
+                self.assertEqual(len(facts.representations), 1)
                 item = self.one(facts, 'fid')
 
-                self.assertEqual(item['metadata']['points'], 64)
-                self.assertEqual(item['metadata']['dimension'], 1)
-                self.assertEqual(float(item['metadata']['frequency_mhz']), 400)
-                self.assertEqual({source['member'] for source in item['sources']}, {name for (name, _) in members})
+                self.assertEqual(item.metadata['points'], 64)
+                self.assertEqual(item.metadata['dimension'], 1)
+                self.assertEqual(float(item.metadata['frequency_mhz']), 400)
+                self.assertEqual({source.member for source in item.sources}, {name for (name, _) in members})
 
                 for (selected, _) in members:
                     with self.subTest(vendor=vendor, selected=selected):
                         exact = self.one(self.discover(member=selected), 'fid')
 
-                        self.assertEqual({source['member'] for source in exact['sources']},
+                        self.assertEqual({source.member for source in exact.sources},
                                          {name for (name, _) in members})
 
     def test_raw_and_processed_files_do_not_hide_each_other(self):
@@ -94,7 +95,7 @@ class VendorDatasetTests(InputCase):
         self.archive(members)
         facts = self.discover()
 
-        self.assertEqual(len(facts['representations']), 2)
+        self.assertEqual(len(facts.representations), 2)
         self.one(facts, 'fid')
         self.one(facts, 'spectrum')
 
@@ -102,11 +103,11 @@ class VendorDatasetTests(InputCase):
         self.archive(self.processed('sample/1/pdata/1') + self.processed('sample/1/pdata/2'))
         facts = self.discover()
 
-        self.assertEqual(len(facts['representations']), 2)
-        self.assertEqual(len({item['id'] for item in facts['representations']}), 2)
+        self.assertEqual(len(facts.representations), 2)
+        self.assertEqual(len({item.id for item in facts.representations}), 2)
 
-        pairs = {frozenset(source['member'] for source in item['sources'])
-                 for item in facts['representations']}
+        pairs = {frozenset(source.member for source in item.sources)
+                 for item in facts.representations}
 
         self.assertEqual(pairs, {
             frozenset({'sample/1/pdata/1/1r', 'sample/1/pdata/1/procs'}),

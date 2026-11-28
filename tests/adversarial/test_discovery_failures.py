@@ -1,6 +1,7 @@
 """Misleading or incomplete data cannot turn partial inspection into certainty."""
 
 from tests.helpers import specimen, InputCase
+from nmr_input.refs import SourceRef
 
 
 class DiscoveryFailureTests(InputCase):
@@ -9,22 +10,22 @@ class DiscoveryFailureTests(InputCase):
         self.archive([('sample/proton.jdx', specimen('proton.jdx').read_bytes())], 'upload:proton')
         facts = self.discover()
 
-        self.assertFalse(facts['complete'])
+        self.assertFalse(facts.complete)
 
-        for item in facts['representations']:
-            self.assertTrue(all((source['upload_ref'] == 'upload:sample') for source in item['sources']))
+        for item in facts.representations:
+            self.assertTrue(all((source.upload_ref == 'upload:sample') for source in item.sources))
 
         structure = self.one(facts, 'structure', nucleus=None)
 
-        self.assertEqual(structure['sources'], [{'upload_ref': 'upload:sample', 'member': 'sample/annotations.sdf'}])
+        self.assertEqual(structure.sources, (SourceRef('upload:sample', 'sample/annotations.sdf'),))
 
         self.assert_issue_mentions(
-            facts, structure['sources'][0], 'unavailable', 'proton.jdx')
+            facts, structure.sources[0], 'unavailable', 'proton.jdx')
 
         spectrum = self.one(self.discover('upload:proton'))
 
-        self.assertEqual(spectrum['sources'], [{'upload_ref': 'upload:proton', 'member': 'sample/proton.jdx'}])
-        self.assertNotIn(structure['id'], spectrum.get('related_ids', []))
+        self.assertEqual(spectrum.sources, (SourceRef('upload:proton', 'sample/proton.jdx'),))
+        self.assertNotIn(structure.id, spectrum.related_ids)
 
     def test_missing_nucleus_is_unknown_instead_of_default_proton(self):
         contents = specimen('proton.jdx').read_text()
@@ -35,12 +36,12 @@ class DiscoveryFailureTests(InputCase):
         self.upload('unlabelled.jdx', contents=contents)
         facts = self.discover()
 
-        self.assertTrue(facts['representations'], 'Missing nucleus must not hide otherwise readable data')
-        self.assertTrue(facts['complete'], 'Known-unknown metadata does not make the inventory partial')
-        self.assertEqual(facts['issues'], [])
+        self.assertTrue(facts.representations, 'Missing nucleus must not hide otherwise readable data')
+        self.assertTrue(facts.complete, 'Known-unknown metadata does not make the inventory partial')
+        self.assertEqual(facts.issues, ())
 
-        for item in facts['representations']:
-            self.assertIsNone(item['metadata'].get('nucleus'))
+        for item in facts.representations:
+            self.assertIsNone(item.metadata.get('nucleus'))
 
     def test_proton_title_cannot_override_carbon_metadata(self):
         contents = specimen('carbon.jdx').read_text()
@@ -62,17 +63,17 @@ class DiscoveryFailureTests(InputCase):
         self.upload('injection.jdx', contents=contents)
         item = self.one(self.discover(), nucleus='13C')
 
-        self.assertNotEqual(item['metadata'].get('formula'), 'C99H99')
+        self.assertNotEqual(item.metadata.get('formula'), 'C99H99')
 
-    def test_truncated_spectrum_reports_incomplete_point_data(self):
+    def test_truncated_spectrum_reports_the_missing_metadata(self):
         self.upload('truncated.jdx', contents=specimen('proton.jdx').read_bytes()[:700])
         facts = self.discover()
 
-        self.assertFalse(facts['complete'])
+        self.assertFalse(facts.complete)
 
         self.assert_issue_mentions(
-            facts, {'upload_ref': 'upload:sample', 'member': None},
-            'incomplete', 'spectrum data')
+            facts, SourceRef('upload:sample', None),
+            "parameter_name='DATATYPE'", 'exactly once')
 
     def test_empty_imaginary_ntuples_page_is_a_localized_input_issue(self):
         contents = specimen('complex.jdx').read_text()
@@ -83,12 +84,12 @@ class DiscoveryFailureTests(InputCase):
         self.upload('empty-imaginary.jdx', contents=contents[:start] + contents[end:])
         facts = self.discover()
 
-        self.assertFalse(facts['complete'])
-        self.assertEqual(facts['representations'], [])
+        self.assertFalse(facts.complete)
+        self.assertEqual(facts.representations, ())
 
         self.assert_issue_mentions(
-            facts, {'upload_ref': 'upload:sample', 'member': None},
-            'malformed', 'spectrum data')
+            facts, SourceRef('upload:sample', None),
+            'could not decode', 'IndexError')
 
     def test_corrupt_sibling_does_not_erase_the_usable_spectrum(self):
         contents = specimen('proton.jdx').read_text()
@@ -102,28 +103,27 @@ class DiscoveryFailureTests(InputCase):
 
         exact = self.discover(member='valid.jdx')
 
-        self.assertEqual(len(exact['representations']), 1)
+        self.assertEqual(len(exact.representations), 1)
         selected = self.one(exact)
 
-        self.assertEqual(selected['sources'],
-                         [{'upload_ref': 'upload:sample', 'member': 'valid.jdx'}])
+        self.assertEqual(selected.sources, (SourceRef('upload:sample', 'valid.jdx'),))
 
-        self.assertTrue(exact['complete'])
-        self.assertEqual(exact['issues'], [])
+        self.assertTrue(exact.complete)
+        self.assertEqual(exact.issues, ())
         facts = self.discover()
 
-        valid = [item for item in facts['representations']
-                 if item['sources'] == [{'upload_ref': 'upload:sample', 'member': 'valid.jdx'}]]
+        valid = [item for item in facts.representations
+                 if item.sources == (SourceRef('upload:sample', 'valid.jdx'),)]
 
         self.assertEqual(len(valid), 1)
-        self.assertEqual(valid[0]['kind'], 'spectrum')
-        self.assertEqual(valid[0]['metadata']['nucleus'], '1H')
+        self.assertEqual(valid[0].kind, 'spectrum')
+        self.assertEqual(valid[0].metadata['nucleus'], '1H')
         self.one(facts, nucleus='13C')
-        self.assertFalse(facts['complete'])
+        self.assertFalse(facts.complete)
 
         self.assert_issue_mentions(
-            facts, {'upload_ref': 'upload:sample', 'member': 'broken.dat'},
-            'malformed', 'spectrum')
+            facts, SourceRef('upload:sample', 'broken.dat'),
+            'XYDATA', 'X++(Y..Y)')
 
     def test_late_block_beyond_old_text_prefix_is_not_hidden(self):
         contents = specimen('linked.jdx').read_text()
@@ -134,17 +134,17 @@ class DiscoveryFailureTests(InputCase):
         self.upload('long.jdx', contents=contents)
         facts = self.discover()
 
-        self.assertEqual(len(facts['representations']), 2)
+        self.assertEqual(len(facts.representations), 2)
         self.one(facts, 'peak_table')
 
     def test_peak_counts_do_not_turn_into_hydrogen_counts(self):
         self.upload('peaks.jdx')
         item = self.one(self.discover(), 'peak_table')
 
-        self.assertEqual(item['metadata']['peaks'], 2)
+        self.assertEqual(item.metadata['peaks'], 2)
 
         for invented in ('proton_count', 'integrals', 'assignments', 'formula'):
-            self.assertIsNone(item['metadata'].get(invented), invented)
+            self.assertIsNone(item.metadata.get(invented), invented)
 
     def test_malformed_fid_parameters_and_channels_make_discovery_partial(self):
         original = specimen('fid.jdx').read_text()
@@ -161,8 +161,8 @@ class DiscoveryFailureTests(InputCase):
                 self.upload('malformed-fid.jdx', contents=contents)
                 facts = self.discover()
 
-                self.assertFalse(facts['complete'])
-                self.assertFalse(any((item['kind'] == 'fid') for item in facts['representations']))
+                self.assertFalse(facts.complete)
+                self.assertFalse(any((item.kind == 'fid') for item in facts.representations))
 
                 self.assert_issue_mentions(
-                    facts, {'upload_ref': 'upload:sample', 'member': None}, *evidence)
+                    facts, SourceRef('upload:sample', None), *evidence)

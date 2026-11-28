@@ -1,13 +1,15 @@
 """Reader-owned inability to decode a selected scientific representation."""
 
+from nmr_diagnostics import DiagnosticError
 
-class SpectrumReadError(ValueError):
+
+class SpectrumReadError(DiagnosticError, ValueError):
     """An expected reading rejection, not a claim that the chemistry is invalid."""
 
 
-class InputReadError(ValueError):
-    """The requested source cannot be read; its safe reason may guide correction."""
+class InputReadError(DiagnosticError, ValueError):
+    """The requested source cannot be read; its retained evidence guides correction."""
 
 
-class InputArgumentsError(ValueError):
-    """A scientific input operation has unusable arguments; its reason is safe to report."""
+class InputArgumentsError(DiagnosticError, ValueError):
+    """A scientific operation has unusable arguments, retained for permitted views."""

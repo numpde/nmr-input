@@ -5,11 +5,13 @@ import warnings
 
 import nmrglue as ng
 import numpy as np
+from nmr_diagnostics import Sensitivity, sensitivity
 
 from nmr_input.errors import SpectrumReadError
 from nmr_input.source import SourceSpectrum
 
 
+@sensitivity(Sensitivity.INPUT, independent=True)
 def process_jcamp_fid(path: str | Path) -> tuple[SourceSpectrum, bool]:
     """Apply the qualified 1 Hz window, double zero fill, FFT and phase decision."""
 
@@ -123,19 +125,19 @@ def _positive_phase_angle(real: np.ndarray, imaginary: np.ndarray) -> float:
     return best_angle
 
 
-def _number(parameters: dict, name: str) -> float:
-    values = parameters.get(name)
+def _number(parameters: dict, parameter_name: str) -> float:
+    values = parameters.get(parameter_name)
 
     if not isinstance(values, list) or (len(values) != 1):
-        raise SpectrumReadError(f"Cannot process this JCAMP-DX FID because {name} is unavailable")
+        raise SpectrumReadError(t"Cannot process this JCAMP-DX FID because {parameter_name=} is unavailable.")
 
     try:
         value = float(values[0])
     except ValueError as error:
-        raise SpectrumReadError(f"Cannot process this JCAMP-DX FID because {name} is not numeric") from error
+        raise SpectrumReadError(t"Cannot process this JCAMP-DX FID because {parameter_name=} is not numeric.") from error
 
     if not np.isfinite(value):
-        raise SpectrumReadError(f"Cannot process this JCAMP-DX FID because {name} is not finite")
+        raise SpectrumReadError(t"Cannot process this JCAMP-DX FID because {parameter_name=} is not finite.")
 
     return value
 

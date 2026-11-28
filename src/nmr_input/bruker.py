@@ -5,11 +5,13 @@ import warnings
 
 import nmrglue as ng
 import numpy as np
+from nmr_diagnostics import Sensitivity, sensitivity
 
 from nmr_input.source import SourceSpectrum
 from nmr_input.errors import SpectrumReadError
 
 
+@sensitivity(Sensitivity.INPUT, independent=True)
 def read_bruker_pdata(
     processed_directory: str | Path,
     *,
@@ -37,32 +39,38 @@ def read_bruker_pdata(
     procs = parameters.get("procs", {})
     nucleus = procs.get("AXNUC")
     dimension = procs.get("PPARMOD") + 1 if type(procs.get("PPARMOD")) is int else None
-    wrong_nucleus = (required_nucleus is not None) and (nucleus != required_nucleus)
-    wrong_dimension = (required_dimension is not None) and (dimension != required_dimension)
 
-    if wrong_nucleus or wrong_dimension:
-        requirements = []
+    if (required_nucleus is not None) and (nucleus != required_nucleus):
+        raise SpectrumReadError(t"{nucleus=} does not match {required_nucleus=}.")
 
-        if required_nucleus is not None:
-            requirements.append(f"AXNUC={required_nucleus}")
-
-        if required_dimension is not None:
-            requirements.append(f"PPARMOD={required_dimension - 1}")
-
-        raise SpectrumReadError(
-            "Cannot read the selected Bruker spectrum: procs must declare " + " and ".join(requirements)
-        )
+    if (required_dimension is not None) and (dimension != required_dimension):
+        raise SpectrumReadError(t"{dimension=} does not match {required_dimension=}.")
 
     # A library warning (for example, missing optional intensity scaling) is
     # not a scientific verdict. Establish the facts used by this reader below.
-    if (
-        (not isinstance(intensities, np.ndarray)) or
-        (intensities.ndim != 1) or
-        (intensities.size < 2) or
-        (intensities.size != procs.get("SI")) or
-        (not np.all(np.isfinite(intensities)))
-    ):
-        raise SpectrumReadError("Cannot read the selected Bruker spectrum: 1r must contain finite one-dimensional data with at least two points, and its point count must match SI in procs")
+    if not isinstance(intensities, np.ndarray):
+        intensity_type = type(intensities).__name__
+
+        raise SpectrumReadError(t"Cannot read 1r: {intensity_type=} is not a NumPy array.")
+
+    if intensities.ndim != 1:
+        intensity_dimensions = intensities.ndim
+
+        raise SpectrumReadError(t"Cannot read 1r: {intensity_dimensions=}; one dimension is required.")
+
+    got_points = int(intensities.size)
+    expected_points = procs.get("SI")
+
+    if got_points < 2:
+        raise SpectrumReadError(t"Cannot read 1r: {got_points=}; at least two points are required.")
+
+    if got_points != expected_points:
+        raise SpectrumReadError(t"{expected_points=} but {got_points=}.")
+
+    nonfinite_intensity_count = int(np.count_nonzero(~np.isfinite(intensities)))
+
+    if nonfinite_intensity_count:
+        raise SpectrumReadError(t"{nonfinite_intensity_count=}.")
 
     try:
         offset = float(procs["OFFSET"])

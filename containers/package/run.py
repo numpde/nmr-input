@@ -45,14 +45,9 @@ def main():
 
     artifacts.mkdir()
 
-    if Path('/candidate').exists():
-        for path in Path('/candidate').iterdir():
-            if path.name.endswith(('.whl', '.tar.gz')):
-                shutil.copyfile(path, artifacts / path.name)
-    else:
-        # Call the pinned backend directly; no dependency resolution or frontend bootstrap.
-        run([python, '-c', 'from setuptools.build_meta import build_wheel, build_sdist; '
-             'build_wheel("/tmp/artifacts"); build_sdist("/tmp/artifacts")'], cwd=source)
+    # Call the pinned backend directly; no dependency resolution or frontend bootstrap.
+    run([python, '-c', 'from setuptools.build_meta import build_wheel, build_sdist; '
+         'build_wheel("/tmp/artifacts"); build_sdist("/tmp/artifacts")'], cwd=source)
 
     (wheel,) = artifacts.glob('*.whl')
     (sdist,) = artifacts.glob('*.tar.gz')
@@ -67,10 +62,11 @@ def main():
     venv.create('/tmp/contracts', with_pip=True)
 
     run(['/tmp/contracts/bin/python', '-m', 'pip', '--isolated', 'install',
-         '--no-index', '--no-deps', str(wheel)])
+         '--no-index', '--find-links', '/wheels', str(wheel)])
 
     run(['/tmp/contracts/bin/python', '-I', '-c',
          'from nmr_input.operations import INSPECT_SOURCE, decode_source; '
+         'from nmr_input.inspection import Inventory; '
          'from nmr_input.refs import SourceRef; import sys; '
          'assert not {"numpy", "nmrglue", "rdkit"}.intersection(sys.modules)'])
 
