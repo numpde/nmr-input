@@ -34,7 +34,7 @@ class ResourceBudgetTests(InputCase):
         resource = {'upload_ref': 'upload:sample', 'member': 'data/authored-proton/proton.jdx'}
 
         self.assert_issue_mentions(facts, resource, 'expanded members', 'inspection limit')
-        self.assertFalse(any(resource in item['sources'] for item in facts['representations']))
+        self.assertFalse(any((resource in item['sources']) for item in facts['representations']))
 
         self.assertEqual([call.args[2] for call in read.call_args_list],
                          [SourceRef('upload:sample', 'state.json')],

@@ -11,10 +11,10 @@ from nmr_input.errors import InputReadError
 
 class InputSessionTests(InputCase):
     def test_jcamp_preserves_source_grid_and_intensity_for_proton_and_carbon(self):
-        for name, nucleus in (('proton.jdx', '1H'), ('carbon.jdx', '13C')):
+        for (name, nucleus) in (('proton.jdx', '1H'), ('carbon.jdx', '13C')):
             with self.subTest(name=name):
                 self.upload(name)
-                item, = self.discover()['representations']
+                (item,) = self.discover()['representations']
 
                 self.assertEqual(item['metadata']['nucleus'], nucleus)
                 decoded = self.decode(item)
@@ -25,14 +25,14 @@ class InputSessionTests(InputCase):
                 self.assertFalse(decoded.from_fid)
                 self.assertFalse(decoded.magnitude)
 
-        self.assertFalse(any(name == 'secs_inference' or name.startswith('secs_inference.')
+        self.assertFalse(any(((name == 'secs_inference') or name.startswith('secs_inference.'))
                              for name in sys.modules))
 
         self.assertNotIn('torch', sys.modules)
 
     def test_nmrium_replays_saved_shift_once_without_resampling(self):
         self.upload('stored-shift.nmrium')
-        item, = self.discover()['representations']
+        (item,) = self.discover()['representations']
         document = json.loads(self.snapshots['upload:sample'])
         data = document['data']['spectra'][0]['data']
 
@@ -49,7 +49,7 @@ class InputSessionTests(InputCase):
 
     def test_native_resource_selection_decodes_bytes_and_applies_saved_shift(self):
         self.upload('proton.jdx')
-        proton, = self.discover()['representations']
+        (proton,) = self.discover()['representations']
         expected = self.decode(proton).spectrum
 
         self.upload('resource-embedded.nmrium.zip')
@@ -63,10 +63,10 @@ class InputSessionTests(InputCase):
         np.testing.assert_array_equal(observed.intensities, expected.intensities)
 
     def test_fid_requires_processing_and_reports_its_outcome(self):
-        for name, magnitude in (('fid.jdx', False), ('fid-magnitude.jdx', True)):
+        for (name, magnitude) in (('fid.jdx', False), ('fid-magnitude.jdx', True)):
             with self.subTest(name=name):
                 self.upload(name)
-                item, = self.discover()['representations']
+                (item,) = self.discover()['representations']
 
                 with self.assertRaisesRegex(InputReadError, 'auto processing'):
                     self.decode(item)
@@ -81,7 +81,7 @@ class InputSessionTests(InputCase):
 
     def test_selection_is_bound_to_its_context_and_source_bytes(self):
         self.upload('proton.jdx')
-        item, = self.discover()['representations']
+        (item,) = self.discover()['representations']
 
         self.upload('carbon.jdx')
 
@@ -96,7 +96,7 @@ class InputSessionTests(InputCase):
 
     def test_returned_metadata_cannot_change_a_registered_choice(self):
         self.upload('proton.jdx')
-        item, = self.discover()['representations']
+        (item,) = self.discover()['representations']
         item['metadata']['dimension'] = 2
         resolved = self.session.resolve(self.access(), CONTEXT, item['id'])
 

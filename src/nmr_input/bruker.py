@@ -24,7 +24,7 @@ def read_bruker_pdata(
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
 
-            parameters, intensities = ng.bruker.read_pdata(
+            (parameters, intensities) = ng.bruker.read_pdata(
                 Path(processed_directory), bin_files=["1r"], procs_files=["procs"],
                 read_acqus=False, scale_data=True,
             )
@@ -34,8 +34,8 @@ def read_bruker_pdata(
     procs = parameters.get("procs", {})
     nucleus = procs.get("AXNUC")
     dimension = procs.get("PPARMOD") + 1 if type(procs.get("PPARMOD")) is int else None
-    wrong_nucleus = required_nucleus is not None and nucleus != required_nucleus
-    wrong_dimension = required_dimension is not None and dimension != required_dimension
+    wrong_nucleus = (required_nucleus is not None) and (nucleus != required_nucleus)
+    wrong_dimension = (required_dimension is not None) and (dimension != required_dimension)
 
     if wrong_nucleus or wrong_dimension:
         requirements = []
@@ -53,8 +53,8 @@ def read_bruker_pdata(
     # A library warning (for example, missing optional intensity scaling) is
     # not a scientific verdict. Establish the facts used by this reader below.
     if (not isinstance(intensities, np.ndarray)
-            or intensities.ndim != 1 or intensities.size < 2
-            or intensities.size != procs.get("SI")
+            or (intensities.ndim != 1) or (intensities.size < 2)
+            or (intensities.size != procs.get("SI"))
             or not np.all(np.isfinite(intensities))):
         raise SpectrumReadError("Cannot read the selected Bruker spectrum: 1r must contain finite one-dimensional data with at least two points, and its point count must match SI in procs")
 
@@ -65,7 +65,7 @@ def read_bruker_pdata(
     except (KeyError, TypeError, ValueError) as cause:
         raise SpectrumReadError("Cannot read the selected Bruker spectrum: OFFSET, SF and SW_p must define its ppm axis") from cause
 
-    if not np.all(np.isfinite([offset, frequency, spectral_width])) or frequency <= 0 or spectral_width <= 0:
+    if not np.all(np.isfinite([offset, frequency, spectral_width])) or (frequency <= 0) or (spectral_width <= 0):
         raise SpectrumReadError("Cannot read the selected Bruker spectrum: OFFSET must be finite; SF and SW_p must be finite and positive")
 
     width = spectral_width / frequency

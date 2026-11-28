@@ -5,7 +5,7 @@ from tests.helpers import specimen, InputCase
 
 class UploadCombinationTests(InputCase):
     def test_same_direct_filename_does_not_merge_upload_bytes(self):
-        for ref, fixture in (('upload:carbon', 'carbon.jdx'), ('upload:proton', 'proton.jdx')):
+        for (ref, fixture) in (('upload:carbon', 'carbon.jdx'), ('upload:proton', 'proton.jdx')):
             self.upload('spectrum.jdx', ref, contents=specimen(fixture).read_bytes())
 
         self.assertEqual(self.snapshots['upload:carbon'], specimen('carbon.jdx').read_bytes())
@@ -34,11 +34,11 @@ class UploadCombinationTests(InputCase):
             self.assertEqual(item['sources'], [{'upload_ref': 'upload:sample', 'member': 'experiment/spectrum.jdx'}])
 
     def test_same_member_names_in_two_uploads_keep_separate_identities(self):
-        for ref, fixture in (('upload:carbon', 'carbon.jdx'), ('upload:proton', 'proton.jdx')):
+        for (ref, fixture) in (('upload:carbon', 'carbon.jdx'), ('upload:proton', 'proton.jdx')):
             self.archive([('spectrum.jdx', specimen(fixture).read_bytes())], ref)
 
-        first, second = self.discover('upload:carbon'), self.discover('upload:proton')
-        carbon, proton = self.one(first, nucleus='13C'), self.one(second)
+        (first, second) = (self.discover('upload:carbon'), self.discover('upload:proton'))
+        (carbon, proton) = (self.one(first, nucleus='13C'), self.one(second))
 
         self.assertNotEqual(carbon['id'], proton['id'])
         self.assertEqual(proton['sources'][0]['upload_ref'], 'upload:proton')

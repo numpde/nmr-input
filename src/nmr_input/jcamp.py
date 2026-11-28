@@ -27,7 +27,7 @@ def read_jcamp_spectrum(
     try:
         with warnings.catch_warnings(record=True) as parser_warnings:
             warnings.simplefilter("always")
-            parameters, intensities = ng.jcampdx.read(spectrum_path)
+            (parameters, intensities) = ng.jcampdx.read(spectrum_path)
     except (AttributeError, IndexError, TypeError, ValueError) as cause:
         raise SpectrumReadError(
             "Cannot read the processed JCAMP-DX spectrum because its parser "
@@ -46,8 +46,8 @@ def read_jcamp_spectrum(
             _reject(f"the observed nucleus is not {required_nucleus}")
 
     if any(
-        name.startswith("_datatype_") and blocks
-        for name, blocks in parameters.items()
+        (name.startswith("_datatype_") and blocks)
+        for (name, blocks) in parameters.items()
     ):
         _reject("the file contains more than one data block")
 
@@ -58,7 +58,7 @@ def read_jcamp_spectrum(
     if material_warnings:
         _reject(
             f"the parser reported {len(material_warnings)} warning(s), so "
-            "decoding may be incomplete",
+            f"decoding may be incomplete",
         )
 
     data_class = _single_parameter(parameters, "DATACLASS").strip().upper()
@@ -134,7 +134,7 @@ def _read_ntuples(
 
     symbols = _comma_parameter(parameters, "SYMBOL")
 
-    if len(symbols) != len(set(symbols)) or "" in symbols:
+    if (len(symbols) != len(set(symbols))) or ("" in symbols):
         _reject("NTUPLES SYMBOL entries must be nonempty and unique")
 
     if set(symbols) not in ({"X", "R", "I"}, {"X", "R", "I", "N"}):
@@ -143,7 +143,7 @@ def _read_ntuples(
     dimensions = _ntuple_integer_metadata(parameters, "VARDIM", symbols)
     points = dimensions["X"]
 
-    if points < 2 or dimensions["R"] != points:
+    if (points < 2) or (dimensions["R"] != points):
         _reject("NTUPLES X and R dimensions do not define one 1D spectrum")
 
     if dimensions["I"] != points:
@@ -158,19 +158,19 @@ def _read_ntuples(
         _reject("NTUPLES X FACTOR is zero")
 
     tables = _ntuple_tables(spectrum_path)
-    table_channels = [channel for channel, rows in tables]
+    table_channels = [channel for (channel, rows) in tables]
 
-    if len(table_channels) != 2 or set(table_channels) != {"R", "I"}:
+    if (len(table_channels) != 2) or (set(table_channels) != {"R", "I"}):
         _reject("NTUPLES must contain one real and one imaginary DATA TABLE")
 
-    if not isinstance(decoded, list) or len(decoded) != 2:
+    if not isinstance(decoded, list) or (len(decoded) != 2):
         _reject("the NTUPLES real and imaginary pages were not both decoded")
 
     intensities = _validated_intensities(decoded[0], points)
 
     _validated_intensities(decoded[1], points, allow_constant=True)
 
-    if any(not rows for _, rows in tables):
+    if any((not rows) for (_, rows) in tables):
         _reject("an NTUPLES DATA TABLE contains no point rows")
 
     first_x = first["X"]
@@ -181,7 +181,7 @@ def _read_ntuples(
 
     x_axis = np.linspace(first_x, last_x, points, dtype=np.float64)
 
-    for channel, rows in tables:
+    for (channel, rows) in tables:
         _validate_ntuple_checkpoints(rows, channel, x_axis, factors["X"])
 
     x_units = units["X"].upper()
@@ -205,16 +205,16 @@ def _ntuple_tables(spectrum_path: Path) -> list[tuple[str, list[str]]]:
         line = raw_line.split("$$", 1)[0].strip()
 
         if not line.startswith("##"):
-            if rows is not None and line:
+            if (rows is not None) and line:
                 rows.append(line)
 
             continue
 
         rows = None
-        label, separator, value = line.partition("=")
+        (label, separator, value) = line.partition("=")
         canonical_label = re.sub(r"[\s\-_/]", "", label[2:]).upper()
 
-        if separator == "" or canonical_label != "DATATABLE":
+        if (separator == "") or (canonical_label != "DATATABLE"):
             continue
 
         header = "".join(value.split()).upper()
@@ -247,9 +247,9 @@ def _validate_ntuple_checkpoints(
     # context: a compressed checkpoint such as 5E4 is not the number 50000.
     pseudo = ng.jcampdx._detect_format(rows[0]) == 1
 
-    for row_number, row in enumerate(rows, start=1):
-        token, values, ends_in_difference = _decode_ntuple_row(row, pseudo=pseudo)
-        checkpoint, precision = _x_checkpoint(token)
+    for (row_number, row) in enumerate(rows, start=1):
+        (token, values, ends_in_difference) = _decode_ntuple_row(row, pseudo=pseudo)
+        (checkpoint, precision) = _x_checkpoint(token)
         start = point - int(overlap)
 
         # Allow half the last written X unit. FACTOR converts both the encoded
@@ -264,7 +264,7 @@ def _validate_ntuple_checkpoints(
 
         if start >= x_axis.size:
             _reject(f"NTUPLES {channel} row {row_number} has an X checkpoint "
-                    "that disagrees with FIRST, LAST, and VAR_DIM")
+                    f"that disagrees with FIRST, LAST, and VAR_DIM")
 
         if checkpoint_mode is None:
             # Standard files encode physical X/FACTOR checkpoints. NMRium's
@@ -277,7 +277,7 @@ def _validate_ntuple_checkpoints(
 
             if direct_matches == indexed_matches:
                 _reject(f"NTUPLES {channel} row {row_number} has an X checkpoint "
-                        "that disagrees with FIRST, LAST, and VAR_DIM")
+                        f"that disagrees with FIRST, LAST, and VAR_DIM")
 
             checkpoint_mode = "direct" if direct_matches else "indexed"
 
@@ -288,13 +288,13 @@ def _validate_ntuple_checkpoints(
             rtol=8 * np.finfo(float).eps, atol=tolerance,
         ):
             _reject(f"NTUPLES {channel} row {row_number} has an X checkpoint "
-                    "that disagrees with FIRST, LAST, and VAR_DIM")
+                    f"that disagrees with FIRST, LAST, and VAR_DIM")
 
         if overlap and not np.isclose(
             values[0], previous_y, rtol=0, atol=y_roundoff,
         ):
             _reject(f"NTUPLES {channel} row {row_number} has a Y checkpoint "
-                    "that disagrees with the preceding row")
+                    f"that disagrees with the preceding row")
 
         point = start + values.size
         previous_y = values[-1]
@@ -324,7 +324,7 @@ def _decode_ntuple_row(row: str, *, pseudo: bool) -> tuple[str, np.ndarray, bool
     if match is None:
         _reject("an NTUPLES row has no numeric X checkpoint")
 
-    if not pseudo and _AFFN_NUMBER.sub("", row).strip(" \t,"):
+    if (not pseudo) and _AFFN_NUMBER.sub("", row).strip(" \t,"):
         _reject("an NTUPLES numeric row contains text the decoder would ignore")
 
     # nmrglue 0.11 has no public row decoder. Keep the private decoding seam
@@ -342,7 +342,7 @@ def _decode_ntuple_row(row: str, *, pseudo: bool) -> tuple[str, np.ndarray, bool
             "row could not be decoded.",
         ) from cause
 
-    if parser_warnings or not decoded:
+    if parser_warnings or (not decoded):
         _reject("an NTUPLES row could not be decoded completely")
 
     values = np.asarray(decoded, dtype=np.float64)
@@ -360,7 +360,7 @@ def _decode_ntuple_row(row: str, *, pseudo: bool) -> tuple[str, np.ndarray, bool
             elif character in ng.jcampdx._DIF_DIGITS:
                 ends_in_difference = True
 
-    return match.group(), values, ends_in_difference
+    return (match.group(), values, ends_in_difference)
 
 
 def _x_checkpoint(token: str) -> tuple[float, float]:
@@ -378,7 +378,7 @@ def _x_checkpoint(token: str) -> tuple[float, float]:
     if not np.isfinite(checkpoint) or not np.isfinite(precision):
         _reject("an X checkpoint or its written precision is outside the finite numeric range")
 
-    return checkpoint, precision
+    return (checkpoint, precision)
 
 
 def _ppm_axis_from_hz(parameters: dict, x_axis: np.ndarray) -> np.ndarray:
@@ -434,16 +434,16 @@ def _validated_intensities(
     *,
     allow_constant: bool = False,
 ) -> np.ndarray:
-    if not isinstance(decoded, np.ndarray) or decoded.ndim != 1:
+    if not isinstance(decoded, np.ndarray) or (decoded.ndim != 1):
         _reject("the decoded intensity data is not one-dimensional")
 
     if decoded.size != expected_points:
         _reject("the declared point count does not match the decoded intensities")
 
-    if decoded.size < 2 or not np.all(np.isfinite(decoded)):
+    if (decoded.size < 2) or not np.all(np.isfinite(decoded)):
         _reject("it does not contain at least two finite intensity points")
 
-    if not allow_constant and float(np.min(decoded)) == float(np.max(decoded)):
+    if (not allow_constant) and (float(np.min(decoded)) == float(np.max(decoded))):
         _reject("its intensity range is constant")
 
     return decoded.astype(np.float64, copy=False)
@@ -474,14 +474,14 @@ def _ntuple_integer_metadata(
     text = _ntuple_metadata(parameters, name, symbols)
 
     try:
-        values = {symbol: int(value) for symbol, value in text.items()}
+        values = {symbol: int(value) for (symbol, value) in text.items()}
     except ValueError as cause:
         raise SpectrumReadError(
-            "Cannot read the processed JCAMP-DX spectrum because "
+            f"Cannot read the processed JCAMP-DX spectrum because "
             f"NTUPLES {name} contains a non-integer value.",
         ) from cause
 
-    if any(value < 1 for value in values.values()):
+    if any((value < 1) for value in values.values()):
         _reject(f"NTUPLES {name} contains a non-positive dimension")
 
     return values
@@ -495,10 +495,10 @@ def _ntuple_float_metadata(
     text = _ntuple_metadata(parameters, name, symbols)
 
     try:
-        values = {symbol: float(value) for symbol, value in text.items()}
+        values = {symbol: float(value) for (symbol, value) in text.items()}
     except ValueError as cause:
         raise SpectrumReadError(
-            "Cannot read the processed JCAMP-DX spectrum because "
+            f"Cannot read the processed JCAMP-DX spectrum because "
             f"NTUPLES {name} contains a non-numeric value.",
         ) from cause
 
@@ -524,7 +524,7 @@ def _finite_parameter(parameters: dict, name: str) -> float:
         value = float(text)
     except ValueError as cause:
         raise SpectrumReadError(
-            "Cannot read the processed JCAMP-DX spectrum because "
+            f"Cannot read the processed JCAMP-DX spectrum because "
             f"{name} is not numeric.",
         ) from cause
 
@@ -541,7 +541,7 @@ def _integer_parameter(parameters: dict, name: str) -> int:
         return int(text)
     except ValueError as cause:
         raise SpectrumReadError(
-            "Cannot read the processed JCAMP-DX spectrum because "
+            f"Cannot read the processed JCAMP-DX spectrum because "
             f"{name} is not an integer.",
         ) from cause
 
@@ -570,7 +570,7 @@ def _validate_xydata(
             if in_xydata:
                 break
 
-            label, _, value = line.partition("=")
+            (label, _, value) = line.partition("=")
             canonical_label = re.sub(r"[\s\-_/]", "", label[2:]).upper()
 
             if canonical_label == "XYDATA":
@@ -587,12 +587,12 @@ def _validate_xydata(
             continue
 
         pseudo = ng.jcampdx._detect_format(line) == 1
-        token, values, ends_in_difference = _decode_ntuple_row(line, pseudo=pseudo)
+        (token, values, ends_in_difference) = _decode_ntuple_row(line, pseudo=pseudo)
 
         if values.size == 0:
             _reject("an XYDATA row does not contain intensity values")
 
-        checkpoint, checkpoint_tolerance = _x_checkpoint(token)
+        (checkpoint, checkpoint_tolerance) = _x_checkpoint(token)
         checkpoint *= x_factor
         checkpoint_tolerance *= abs(x_factor)
         start = decoded_points - int(overlap)

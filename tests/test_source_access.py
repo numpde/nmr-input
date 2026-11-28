@@ -73,7 +73,7 @@ class SourceAccessTests(unittest.TestCase):
             self.assertEqual(access.read(SourceRef("upload:chosen", member)).contents, b"spectrum")
 
     def test_corrupt_compressed_members_are_input_rejections(self):
-        for compression, offset in ((ZIP_BZIP2, 0), (ZIP_LZMA, 4)):
+        for (compression, offset) in ((ZIP_BZIP2, 0), (ZIP_LZMA, 4)):
             with self.subTest(compression=compression), TemporaryDirectory() as directory:
                 root = Path(directory)
                 data = BytesIO()
@@ -97,7 +97,7 @@ class SourceAccessTests(unittest.TestCase):
                     access.read(source)
 
     def test_filesystem_read_errors_are_not_bad_input(self):
-        for stream, error in ((Mock(spec=ZipExtFile), OSError(errno.EIO, "disk read failed")),
+        for (stream, error) in ((Mock(spec=ZipExtFile), OSError(errno.EIO, "disk read failed")),
                               (Mock(), OSError("unclassified read failure"))):
             with self.subTest(error=error):
                 stream.read.side_effect = error

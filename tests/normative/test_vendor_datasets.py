@@ -60,10 +60,10 @@ class VendorDatasetTests(InputCase):
         sources = {source['member'] for source in item['sources']}
 
         self.assertTrue({'sample/1/pdata/1/1r', 'sample/1/pdata/1/procs'} <= sources)
-        self.assertTrue(sources <= {name for name, _ in members})
+        self.assertTrue(sources <= {name for (name, _) in members})
 
     def test_raw_bruker_and_varian_are_discovered_before_processing(self):
-        for vendor, parameter in (('bruker', 'acqus'), ('varian', 'procpar')):
+        for (vendor, parameter) in (('bruker', 'acqus'), ('varian', 'procpar')):
             with self.subTest(vendor=vendor):
                 members = [('experiment/fid', specimen(f'{vendor}-fid.bin').read_bytes()),
                            (f'experiment/{parameter}', specimen(f'{vendor}-{parameter}.txt').read_bytes())]
@@ -77,14 +77,14 @@ class VendorDatasetTests(InputCase):
                 self.assertEqual(item['metadata']['points'], 64)
                 self.assertEqual(item['metadata']['dimension'], 1)
                 self.assertEqual(float(item['metadata']['frequency_mhz']), 400)
-                self.assertEqual({source['member'] for source in item['sources']}, {name for name, _ in members})
+                self.assertEqual({source['member'] for source in item['sources']}, {name for (name, _) in members})
 
-                for selected, _ in members:
+                for (selected, _) in members:
                     with self.subTest(vendor=vendor, selected=selected):
                         exact = self.one(self.discover(member=selected), 'fid')
 
                         self.assertEqual({source['member'] for source in exact['sources']},
-                                         {name for name, _ in members})
+                                         {name for (name, _) in members})
 
     def test_raw_and_processed_files_do_not_hide_each_other(self):
         members = self.processed() + [

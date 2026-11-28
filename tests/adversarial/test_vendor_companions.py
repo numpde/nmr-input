@@ -17,7 +17,7 @@ class VendorCompanionTests(InputCase):
             'incomplete', 'spectrum data')
 
     def test_jeol_dimension_and_axis_unit_are_read_from_the_file(self):
-        for offset, value, evidence in ((12, 2, '2D'), (33, 13, 'not in ppm')):
+        for (offset, value, evidence) in ((12, 2, '2D'), (33, 13, 'not in ppm')):
             with self.subTest(offset=offset):
                 contents = bytearray(specimen('synthetic.jdf').read_bytes())
                 contents[offset] = value
@@ -39,7 +39,7 @@ class VendorCompanionTests(InputCase):
              'chemical-shift reference profile'),
         )
 
-        for parameter, text, evidence in cases:
+        for (parameter, text, evidence) in cases:
             with self.subTest(parameter=parameter):
                 vendor = 'bruker' if parameter == 'acqus' else 'varian'
 
@@ -52,7 +52,7 @@ class VendorCompanionTests(InputCase):
 
                 self.assertFalse(facts['complete'])
                 self.assertEqual(facts['representations'], [])
-                self.assertTrue(any(evidence in issue['reason'] for issue in facts['issues']))
+                self.assertTrue(any((evidence in issue['reason']) for issue in facts['issues']))
                 self.snapshots.clear()
 
     def test_nonfinite_or_zero_vendor_metadata_is_a_localized_input_issue(self):
@@ -65,7 +65,7 @@ class VendorCompanionTests(InputCase):
                             ('experiment/procpar', specimen('varian-procpar.txt').read_text().replace('\n1 400\n', '\n1 nan\n', 1).encode())]),
         )
 
-        for name, members in cases:
+        for (name, members) in cases:
             with self.subTest(name=name):
                 self.archive(members)
                 facts = self.discover()
@@ -73,7 +73,7 @@ class VendorCompanionTests(InputCase):
                 self.assertFalse(facts['complete'])
                 self.assertEqual(facts['representations'], [])
 
-                self.assertTrue(any('malformed or incomplete' in issue['reason']
+                self.assertTrue(any(('malformed or incomplete' in issue['reason'])
                                     for issue in facts['issues']))
 
                 self.snapshots.clear()
@@ -88,7 +88,7 @@ class VendorCompanionTests(InputCase):
              parameters.replace('##$SI= 64', '##$SI= 2').replace('##$DTYPP= 0', '##$DTYPP= 2')),
         )
 
-        for name, data, procs in cases:
+        for (name, data, procs) in cases:
             with self.subTest(name=name):
                 self.archive([('experiment/1r', data), ('experiment/procs', procs.encode())])
                 facts = self.discover()
@@ -164,7 +164,7 @@ class VendorCompanionTests(InputCase):
                 facts = self.discover(ref)
 
                 for item in facts['representations']:
-                    self.assertTrue(all(source['upload_ref'] == ref for source in item['sources']))
+                    self.assertTrue(all((source['upload_ref'] == ref) for source in item['sources']))
 
         facts = self.discover('upload:data')
 
@@ -203,14 +203,14 @@ class VendorCompanionTests(InputCase):
             ('varian', 'procpar', specimen('varian-fid.bin').read_bytes(), b'bad procpar', 'procpar'),
         )
 
-        for vendor, parameter, fid, parameters, evidence in cases:
+        for (vendor, parameter, fid, parameters, evidence) in cases:
             with self.subTest(vendor=vendor, evidence=evidence):
                 self.archive([('sample/fid', fid), (f'sample/{parameter}', parameters)])
                 facts = self.discover()
 
                 self.assertFalse(facts['complete'])
 
-                self.assertTrue(any(evidence.lower() in issue['reason'].lower()
+                self.assertTrue(any((evidence.lower() in issue['reason'].lower())
                                     for issue in facts['issues']))
 
                 self.snapshots.clear()

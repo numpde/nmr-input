@@ -40,7 +40,7 @@ class DiscoveryTests(InputCase):
         facts = self.discover()
 
         self.assertEqual(len(facts['representations']), 2)
-        spectrum, peaks = self.one(facts), self.one(facts, 'peak_table')
+        (spectrum, peaks) = (self.one(facts), self.one(facts, 'peak_table'))
 
         self.assertNotEqual(spectrum['id'], peaks['id'])
         self.assertIn(spectrum['id'], peaks['related_ids'])
@@ -83,7 +83,7 @@ class DiscoveryTests(InputCase):
                 item = self.one(facts, 'structure', nucleus=None)
 
                 self.assertEqual(item['metadata']['formula'], 'C2H6O')
-                self.assertFalse(any(item['kind'] == 'spectrum' for item in facts['representations']))
+                self.assertFalse(any((item['kind'] == 'spectrum') for item in facts['representations']))
 
     def test_multiple_sdf_records_remain_distinct_choices(self):
         self.upload('two.sdf', contents=specimen('ethanol.sdf').read_bytes() * 2)
@@ -101,7 +101,7 @@ class DiscoveryTests(InputCase):
             ('ethanol.sdf', [('structure', None, None)]),
         ]
 
-        for fixture, expected in cases:
+        for (fixture, expected) in cases:
             for name in (fixture.upper(), 'unknown', 'misleading.fid'):
                 with self.subTest(fixture=fixture, filename=name):
                     self.upload(name, contents=specimen(fixture).read_bytes())
@@ -109,7 +109,7 @@ class DiscoveryTests(InputCase):
 
                     self.assertEqual(len(facts['representations']), len(expected))
 
-                    for kind, nucleus, points in expected:
+                    for (kind, nucleus, points) in expected:
                         item = self.one(facts, kind, nucleus)
 
                         self.assertEqual(item['sources'], [{'upload_ref': 'upload:sample', 'member': None}])

@@ -55,7 +55,7 @@ class ScopeReader:
         self._remaining = access.max_scope_bytes
 
     def read(self, source: SourceRef) -> ReadSource:
-        entry, info = self._entry(source)
+        (entry, info) = self._entry(source)
 
         if entry.byte_length > self._remaining:
             raise ScopeLimitError(source, self._access.max_scope_bytes)
@@ -83,15 +83,15 @@ class ScopeReader:
         return read
 
     def _entry(self, source: SourceRef) -> tuple[SourceEntry, ZipInfo | None]:
-        if self._archive is not None and source.upload_ref == self._root.upload_ref and source.member is not None:
+        if (self._archive is not None) and (source.upload_ref == self._root.upload_ref) and (source.member is not None):
             info = self._access._indexed_member(self._members, source.member)
 
-            return SourceEntry(source, info.file_size), info
+            return (SourceEntry(source, info.file_size), info)
 
-        if self._archive is None and source == self._root:
-            return self.entries[0], None
+        if (self._archive is None) and (source == self._root):
+            return (self.entries[0], None)
 
-        return self._access.scope(source)[0], None
+        return (self._access.scope(source)[0], None)
 
 
 class SourceAccess:
@@ -103,7 +103,7 @@ class SourceAccess:
     def __init__(self, snapshots: dict[str, bytes], directory: Path, *,
                  max_member_bytes: int = 128 * 1024 * 1024,
                  max_scope_bytes: int = 256 * 1024 * 1024):
-        if any(type(contents) is not bytes for contents in snapshots.values()):
+        if any((type(contents) is not bytes) for contents in snapshots.values()):
             raise TypeError("Scientific source access requires immutable Upload snapshots")
 
         self.snapshots = snapshots
@@ -116,7 +116,7 @@ class SourceAccess:
         """Admit one inventory and reuse its archive index for the inspection."""
         contents = self._upload(source.upload_ref)
 
-        if source.member is None and not is_zipfile(BytesIO(contents)):
+        if (source.member is None) and not is_zipfile(BytesIO(contents)):
             entries = (SourceEntry(source, len(contents)),)
 
             yield ScopeReader(self, source, entries)
@@ -173,7 +173,7 @@ class SourceAccess:
             for entry in entries
         ]}
 
-        if len(json.dumps(listing, ensure_ascii=False).encode("utf-8")) > 256 * 1024:
+        if len(json.dumps(listing, ensure_ascii=False).encode("utf-8")) > (256 * 1024):
             raise InputReadError(
                 "Cannot inspect this ZIP: its member listing exceeds the 262144-byte inspection limit; "
                 "an exact member can still be inspected if known"
@@ -199,7 +199,7 @@ class SourceAccess:
                     f"Cannot read the selected source: it exceeds the {self.max_member_bytes}-byte member limit"
                 )
 
-            if scope_bytes is not None and total > scope_bytes:
+            if (scope_bytes is not None) and (total > scope_bytes):
                 raise ScopeLimitError(source, self.max_scope_bytes)
 
             chunks.append(chunk)
@@ -271,29 +271,29 @@ class SourceAccess:
             tail = stream.read()
             eocd = tail.rfind(b"PK\x05\x06")
 
-            if eocd < 0 or len(tail) - eocd < 22:
+            if (eocd < 0) or ((len(tail) - eocd) < 22):
                 return
 
-            disk, central_disk, disk_entries, total_entries = struct.unpack_from("<4H", tail, eocd + 4)
+            (disk, central_disk, disk_entries, total_entries) = struct.unpack_from("<4H", tail, eocd + 4)
 
-            if disk or central_disk or disk_entries != total_entries:
+            if disk or central_disk or (disk_entries != total_entries):
                 raise InputReadError("Cannot inspect this ZIP: multi-disk archives are unsupported")
 
             if total_entries == 0xFFFF:
                 locator = tail.rfind(b"PK\x06\x07", 0, eocd)
 
-                if locator < 0 or len(tail) - locator < 20:
+                if (locator < 0) or ((len(tail) - locator) < 20):
                     raise InputReadError("Cannot inspect this ZIP: its ZIP64 entry count is unavailable")
 
-                zip64_disk, zip64_offset, total_disks = struct.unpack_from("<IQI", tail, locator + 4)
+                (zip64_disk, zip64_offset, total_disks) = struct.unpack_from("<IQI", tail, locator + 4)
 
-                if zip64_disk or total_disks != 1:
+                if zip64_disk or (total_disks != 1):
                     raise InputReadError("Cannot inspect this ZIP: multi-disk archives are unsupported")
 
                 stream.seek(zip64_offset)
                 record = stream.read(56)
 
-                if len(record) < 56 or not record.startswith(b"PK\x06\x06"):
+                if (len(record) < 56) or not record.startswith(b"PK\x06\x06"):
                     raise InputReadError("Cannot inspect this ZIP: its ZIP64 entry count is unavailable")
 
                 total_entries = struct.unpack_from("<Q", record, 32)[0]
@@ -331,7 +331,7 @@ def _member_index(infos: list[ZipInfo]) -> dict[str, tuple[ZipInfo, ...]]:
     for info in infos:
         grouped.setdefault(info.filename, []).append(info)
 
-    return {name: tuple(matches) for name, matches in grouped.items()}
+    return {name: tuple(matches) for (name, matches) in grouped.items()}
 
 
 def _read_chunk(stream, size: int) -> bytes:
@@ -343,7 +343,7 @@ def _read_chunk(stream, size: int) -> bytes:
         # bz2 reports corrupt compressed data as an errno-less OSError.
         # Translate that form only for ZIP decoding; filesystem errors and
         # unclassified errors from direct-file reads remain operational.
-        if isinstance(error, OSError) and (not isinstance(stream, ZipExtFile) or error.errno is not None):
+        if isinstance(error, OSError) and (not isinstance(stream, ZipExtFile) or (error.errno is not None)):
             raise
 
         raise InputReadError("Cannot read the selected ZIP member: decoding or integrity checking failed") from error

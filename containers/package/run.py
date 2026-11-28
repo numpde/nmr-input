@@ -54,8 +54,8 @@ def main():
         run([python, '-c', 'from setuptools.build_meta import build_wheel, build_sdist; '
              'build_wheel("/tmp/artifacts"); build_sdist("/tmp/artifacts")'], cwd=source)
 
-    wheel, = artifacts.glob('*.whl')
-    sdist, = artifacts.glob('*.tar.gz')
+    (wheel,) = artifacts.glob('*.whl')
+    (sdist,) = artifacts.glob('*.tar.gz')
 
     run([*pip, 'install', '--no-index', '--no-deps', str(wheel)])
     run([*pip, 'check'])
@@ -77,14 +77,14 @@ def main():
     with tarfile.open(sdist) as archive:
         archive.extractall('/tmp/rebuild', filter='data')
 
-    rebuilt_source, = Path('/tmp/rebuild').iterdir()
+    (rebuilt_source,) = Path('/tmp/rebuild').iterdir()
 
     Path('/tmp/rebuilt').mkdir()
 
     run([python, '-c', 'from setuptools.build_meta import build_wheel; '
          'build_wheel("/tmp/rebuilt")'], cwd=rebuilt_source)
 
-    rebuilt, = Path('/tmp/rebuilt').glob('*.whl')
+    (rebuilt,) = Path('/tmp/rebuilt').glob('*.whl')
 
     if payload(wheel) != payload(rebuilt):
         raise ValueError('The source archive rebuild differs from the qualified wheel contents.')

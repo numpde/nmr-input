@@ -67,7 +67,7 @@ class PublicationTests(unittest.TestCase):
         real_command = release.command
 
         def dispatch(args, **kwargs):
-            if args[0] == 'git' and 'get-url' in args:
+            if (args[0] == 'git') and ('get-url' in args):
                 return real_command(args, **kwargs)
 
             return command(args, **kwargs)
@@ -132,8 +132,8 @@ class PublicationTests(unittest.TestCase):
             with self.assertRaisesRegex(release.InputError, 'draft differs'):
                 self.publish(root, candidate, command)
 
-            self.assertTrue(any(args[:3] == ['gh', 'release', 'create'] for args in calls))
-            self.assertFalse(any(args[:3] == ['gh', 'release', 'edit'] for args in calls))
+            self.assertTrue(any((args[:3] == ['gh', 'release', 'create']) for args in calls))
+            self.assertFalse(any((args[:3] == ['gh', 'release', 'edit']) for args in calls))
             self.assertFalse((root / 'simple').exists())
 
     def test_existing_release_is_never_replaced(self):

@@ -11,7 +11,7 @@ class CheminfoDiscoveryTests(CheminfoCase):
 
         self.assertTrue(contents.startswith(b'\n'))
 
-        for title, separator in product((b'', b'Price $$$$ sample'), (None, b'$$$$\n', b'$$$$\r\n')):
+        for (title, separator) in product((b'', b'Price $$$$ sample'), (None, b'$$$$\n', b'$$$$\r\n')):
             with self.subTest(title=title, separator=separator):
                 molecule = title + contents
                 wrapped = molecule if separator is None else (molecule + separator) * 2
@@ -32,7 +32,7 @@ class CheminfoDiscoveryTests(CheminfoCase):
                     self.assertEqual(item['metadata']['formula'], 'C13H18O2')
 
     def test_real_processed_choices_keep_exact_companions_and_metadata(self):
-        for path, expected in PROCESSED:
+        for (path, expected) in PROCESSED:
             with self.subTest(archive=path):
                 self.fixture('zipped/' + path)
                 facts = self.discover()
@@ -40,7 +40,7 @@ class CheminfoDiscoveryTests(CheminfoCase):
                 self.assertEqual(len(facts['representations']), len(expected))
                 ids = set()
 
-                for directory, nucleus, points in expected:
+                for (directory, nucleus, points) in expected:
                     sources = [{'upload_ref': 'upload:sample', 'member': f'{directory}/{name}'}
                                for name in ('1r', 'procs')]
 

@@ -121,7 +121,7 @@ def run_package(lane="test", *, source=ROOT, archive=None, log=None, profile="pa
                 '--env', 'PYTHONDONTWRITEBYTECODE=1', '--env', 'HOME=/tmp',
                 '--env', 'OPENBLAS_NUM_THREADS=1', '--workdir', '/work']
 
-        for input_path, destination in [
+        for (input_path, destination) in [
             (source / 'src', '/work/src'), (source / 'tests', '/work/tests'),
             (source / 'pyproject.toml', '/work/pyproject.toml'),
             (ROOT / 'containers/package/run.py', '/run_package.py'),

@@ -47,7 +47,7 @@ class AnnotationTests(InputCase):
 
         self.assertEqual(len(annotations), 2)
 
-        for annotation, shift, count, label, atom in zip(annotations, (2.03125, 7), (3, 2), ('a', 'b'), ('H1', 'H2')):
+        for (annotation, shift, count, label, atom) in zip(annotations, (2.03125, 7), (3, 2), ('a', 'b'), ('H1', 'H2')):
             self.assertEqual(annotation['shift'], shift)
             self.assertEqual(annotation['multiplicity'], 's')
             self.assertEqual(annotation['atom_count'], count)

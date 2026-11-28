@@ -44,7 +44,7 @@ class NmriumResourceTests(InputCase):
 
                 proton_facts = self.discover('upload:proton') if arrangement == 'separate_uploads' else facts
 
-                self.assertTrue(any(item['kind'] == 'spectrum' and item['sources'] == [proton_source]
+                self.assertTrue(any(((item['kind'] == 'spectrum') and (item['sources'] == [proton_source]))
                                     for item in proton_facts['representations']))
 
     def test_exact_native_state_resolves_only_its_declared_resource(self):
@@ -87,12 +87,12 @@ class NmriumResourceTests(InputCase):
 
         class CanaryServer(HTTPServer):
             def get_request(self):
-                connection, address = super().get_request()
+                (connection, address) = super().get_request()
 
                 connection.settimeout(2)
                 connections.append(address)
 
-                return connection, address
+                return (connection, address)
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -139,7 +139,7 @@ class NmriumResourceTests(InputCase):
         base = json.loads(specimen('mixed.nmrium').read_text())
         spectrum = base['data']['spectra'][0]
 
-        for mutation, evidence in (
+        for (mutation, evidence) in (
             (lambda: spectrum['info'].pop('dimension'), None),
             (lambda: spectrum['data']['re'].pop(str(len(spectrum['data']['re']) - 1)), 'different lengths'),
         ):

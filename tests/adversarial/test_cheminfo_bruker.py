@@ -5,7 +5,7 @@ from tests.cheminfo import CheminfoCase
 
 class CheminfoDiscoveryFailures(CheminfoCase):
     def test_unqualified_real_raw_profiles_are_localized_beside_processed_choices(self):
-        for path, member in (
+        for (path, member) in (
             ('ibuprofen/fid/proton.zip', '1/acqus'),
             ('ibuprofen/fid/carbon.zip', '2/acqus'),
             ('cyclosporin/cyclosporin_1h.zip', 'cyclosporin_1h/1/acqus'),
@@ -16,7 +16,7 @@ class CheminfoDiscoveryFailures(CheminfoCase):
                 facts = self.discover()
 
                 self.assertFalse(facts['complete'])
-                self.assertFalse(any(item['kind'] == 'fid' for item in facts['representations']))
+                self.assertFalse(any((item['kind'] == 'fid') for item in facts['representations']))
 
                 self.assert_issue_mentions(facts, {'upload_ref': 'upload:sample', 'member': member},
                                           'digital-filter', 'unsupported')
@@ -41,7 +41,7 @@ class CheminfoDiscoveryFailures(CheminfoCase):
                                           else ('1r', 'incomplete'))
 
     def test_split_real_pair_cannot_borrow_a_companion_from_another_upload(self):
-        data, parameters = self.processed_members('zipped/aspirin-1h-processed.zip')
+        (data, parameters) = self.processed_members('zipped/aspirin-1h-processed.zip')
 
         self.archive([data], 'upload:data')
         self.archive([parameters], 'upload:parameters')

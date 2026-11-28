@@ -36,7 +36,7 @@ def clean_revision():
 
 
 def empty_output(tag=None):
-    automatic = tag is not None and explicit('OUTPUT') is None
+    automatic = (tag is not None) and (explicit('OUTPUT') is None)
     selected = ROOT / 'tmp/release' / tag if automatic else Path(choose('OUTPUT')).expanduser().absolute()
 
     if automatic:
@@ -47,7 +47,7 @@ def empty_output(tag=None):
 
     output = selected.resolve(strict=True)
 
-    if selected != output or output.stat().st_uid != os.getuid():
+    if (selected != output) or (output.stat().st_uid != os.getuid()):
         raise InputError('OUTPUT must be a canonical directory owned by the caller, without symlinks.')
 
     if not output.is_dir() or any(output.iterdir()):
@@ -66,7 +66,7 @@ def tag_for(version):
 
     tag = choose('TAG', choices=[('v' + version, 'New release (pyproject.toml)')], guidance=guidance)
 
-    if not re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag) or tag != 'v' + version:
+    if not re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag) or (tag != ('v' + version)):
         raise InputError(f'TAG must match the package version: v{version}.')
 
     return tag
@@ -102,7 +102,7 @@ def check_derived(artifacts, version, repo):
         'compatibility.lock': (ROOT / 'builds/package-py313/wheelhouse.lock').read_bytes(),
     }
 
-    for name, contents in expected.items():
+    for (name, contents) in expected.items():
         if (artifacts / name).read_bytes() != contents:
             raise InputError(f'{name} differs from the qualified wheel or committed build inputs.')
 
@@ -162,7 +162,7 @@ def build(*, release=False):
             expected = {f'nmr_input-{version}-py3-none-any.whl', f'nmr_input-{version}.tar.gz'}
             members = archive.getmembers()
 
-            if {item.name for item in members} != expected or len(members) != 2 or not all(item.isfile() for item in members):
+            if ({item.name for item in members} != expected) or (len(members) != 2) or not all(item.isfile() for item in members):
                 raise InputError('Build returned an unexpected artifact set; qualification log retained.')
 
             archive.extractall(artifacts, filter='data')
@@ -224,15 +224,15 @@ def publish():
                  f'nmr_input-{version}-py3-none-any.whl.metadata',
                  f'nmr_input-{version}-simple.html', 'qualification.lock', 'compatibility.lock', 'release.json'}
 
-        expected_paths = {'artifacts/' + name for name in names} | {'qualification.log', 'release-notes.md'}
+        expected_paths = {('artifacts/' + name) for name in names} | {'qualification.log', 'release-notes.md'}
 
         if set(hashes) != expected_paths:
             raise InputError('Prepared release has an incomplete or unexpected file inventory.')
 
-        for name, expected in hashes.items():
+        for (name, expected) in hashes.items():
             relative = Path(name)
 
-            if relative.is_absolute() or '..' in relative.parts:
+            if relative.is_absolute() or ('..' in relative.parts):
                 raise InputError(f'Invalid prepared artifact path: {name!r}.')
 
             source = prepared / relative
@@ -248,7 +248,7 @@ def publish():
             if digest(target) != expected:
                 raise InputError(f'Prepared artifact changed: {name}; prepare a new candidate.')
 
-        receipts = {name: checksum for checksum, name in re.findall(
+        receipts = {name: checksum for (checksum, name) in re.findall(
             r'^QUALIFIED_SHA256 ([0-9a-f]{64}) (\S+)$',
             (snapshot / 'qualification.log').read_text(), re.MULTILINE)}
 
@@ -268,7 +268,7 @@ def publish():
             raise InputError('Candidate compatibility runtime differs from the committed build environment.')
 
         check_derived(snapshot / 'artifacts', version, repo)
-        notes, = (ROOT / 'notes').glob(f'[0-9][0-9][0-9]_release_{tag}.md')
+        (notes,) = (ROOT / 'notes').glob(f'[0-9][0-9][0-9]_release_{tag}.md')
 
         if notes.read_bytes() != (snapshot / 'release-notes.md').read_bytes():
             raise InputError('Prepared release notes differ from the committed authored note.')
@@ -278,7 +278,7 @@ def publish():
 
         existing = [item for page in pages for item in page]
 
-        if any(item['tag_name'] == tag for item in existing):
+        if any((item['tag_name'] == tag) for item in existing):
             raise InputError(f'{repo} already has release {tag}; existing assets are never replaced.')
 
         if clean_revision() != revision:
@@ -300,8 +300,8 @@ def publish():
 
         command(['gh', 'release', 'download', tag, '--repo', repo, '--dir', str(downloaded)], timeout=120)
 
-        if {path.name for path in downloaded.iterdir()} != {path.name for path in assets} or any(
-            digest(downloaded / path.name) != digest(path) for path in assets
+        if ({path.name for path in downloaded.iterdir()} != {path.name for path in assets}) or any(
+            (digest(downloaded / path.name) != digest(path)) for path in assets
         ):
             raise InputError('Uploaded draft differs from the qualified files; the draft is retained for inspection.')
 

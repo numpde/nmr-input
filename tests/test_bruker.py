@@ -15,7 +15,7 @@ class BrukerReaderTests(unittest.TestCase):
             ({"AXNUC": "1H", "PPARMOD": 0, "SI": 4}, np.ones(2), ("point count", "SI")),
         )
 
-        for procs, points, evidence in cases:
+        for (procs, points, evidence) in cases:
             with self.subTest(evidence=evidence), patch(
                     "nmr_input.bruker.ng.bruker.read_pdata", return_value=({"procs": procs}, points)):
                 with self.assertRaises(ValueError) as caught:

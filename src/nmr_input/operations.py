@@ -39,10 +39,10 @@ INSPECT_SOURCE = InputOperation(
 def decode_source(source: object) -> SourceRef:
     """Admit an exact source identity that the worker can receive as UTF-8."""
 
-    if type(source) is not dict or set(source) != {"upload_ref", "member"}:
+    if (type(source) is not dict) or (set(source) != {"upload_ref", "member"}):
         raise InputArgumentsError("Source does not identify an Upload or ZIP member")
 
-    if type(source["upload_ref"]) is not str or type(source["member"]) not in {str, type(None)}:
+    if (type(source["upload_ref"]) is not str) or (type(source["member"]) not in {str, type(None)}):
         raise InputArgumentsError("Source references must be text")
 
     try:

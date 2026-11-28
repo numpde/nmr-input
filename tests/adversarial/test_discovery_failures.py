@@ -12,7 +12,7 @@ class DiscoveryFailureTests(InputCase):
         self.assertFalse(facts['complete'])
 
         for item in facts['representations']:
-            self.assertTrue(all(source['upload_ref'] == 'upload:sample' for source in item['sources']))
+            self.assertTrue(all((source['upload_ref'] == 'upload:sample') for source in item['sources']))
 
         structure = self.one(facts, 'structure', nucleus=None)
 
@@ -156,13 +156,13 @@ class DiscoveryFailureTests(InputCase):
              ('complex', 'trace')),
         )
 
-        for contents, evidence in variants:
+        for (contents, evidence) in variants:
             with self.subTest(evidence=evidence):
                 self.upload('malformed-fid.jdx', contents=contents)
                 facts = self.discover()
 
                 self.assertFalse(facts['complete'])
-                self.assertFalse(any(item['kind'] == 'fid' for item in facts['representations']))
+                self.assertFalse(any((item['kind'] == 'fid') for item in facts['representations']))
 
                 self.assert_issue_mentions(
                     facts, {'upload_ref': 'upload:sample', 'member': None}, *evidence)

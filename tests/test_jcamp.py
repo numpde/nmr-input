@@ -72,7 +72,7 @@ class JcampReaderTests(unittest.TestCase):
             "SQZ to DIF": "10ABC\n7DJJ\n5F",
         }
 
-        for encoding, rows in encodings.items():
+        for (encoding, rows) in encodings.items():
             with self.subTest(encoding=encoding):
                 source = read_jcamp_spectrum(self._ntuples(rows))
 
@@ -89,7 +89,7 @@ class JcampReaderTests(unittest.TestCase):
             "missing final checkpoint": "10AJT\n8CJU",
         }
 
-        for fault, rows in corruptions.items():
+        for (fault, rows) in corruptions.items():
             for channel in ("R", "I"):
                 with self.subTest(fault=fault, channel=channel):
                     with self.assertRaisesRegex(ValueError, "checkpoint"):
@@ -106,7 +106,7 @@ class JcampReaderTests(unittest.TestCase):
             read_jcamp_spectrum(self._ntuples("10 1 2 3\n7D4F5H6"))
 
     def test_compressed_checkpoint_is_not_mistaken_for_an_exponent(self):
-        for rows, expected in (
+        for (rows, expected) in (
             ("10D9JJ\n8E1JJJ\n5E4", [49, 50, 51, 52, 53, 54]),
             ("10d9jj\n8e1jjj\n5e4", [-49, -50, -51, -52, -53, -54]),
         ):
@@ -171,24 +171,24 @@ class JcampReaderTests(unittest.TestCase):
         imaginary_rows = rows if channel == "I" else "10ABC\n7DEF"
 
         return self._write_variant(
-            "##TITLE=Checkpoint example\n"
-            "##JCAMP-DX=5.00\n"
-            "##DATA TYPE=NMR SPECTRUM\n"
-            "##DATA CLASS=NTUPLES\n"
-            "##.OBSERVE NUCLEUS=^1H\n"
-            "##NTUPLES=NMR SPECTRUM\n"
-            "##SYMBOL=X,R,I,N\n"
-            "##VAR_DIM=6,6,6,2\n"
-            "##UNITS=PPM,ARBITRARY UNITS,ARBITRARY UNITS,\n"
-            "##FIRST=5,1,1,1\n"
-            "##LAST=2.5,6,6,2\n"
-            "##FACTOR=0.5,1,1,1\n"
-            "##PAGE=N=1\n"
+            f"##TITLE=Checkpoint example\n"
+            f"##JCAMP-DX=5.00\n"
+            f"##DATA TYPE=NMR SPECTRUM\n"
+            f"##DATA CLASS=NTUPLES\n"
+            f"##.OBSERVE NUCLEUS=^1H\n"
+            f"##NTUPLES=NMR SPECTRUM\n"
+            f"##SYMBOL=X,R,I,N\n"
+            f"##VAR_DIM=6,6,6,2\n"
+            f"##UNITS=PPM,ARBITRARY UNITS,ARBITRARY UNITS,\n"
+            f"##FIRST=5,1,1,1\n"
+            f"##LAST=2.5,6,6,2\n"
+            f"##FACTOR=0.5,1,1,1\n"
+            f"##PAGE=N=1\n"
             f"##DATA TABLE=(X++(R..R)), XYDATA\n{real_rows}\n"
-            "##PAGE=N=2\n"
+            f"##PAGE=N=2\n"
             f"##DATA TABLE=(X++(I..I)), XYDATA\n{imaginary_rows}\n"
-            "##END NTUPLES=NMR SPECTRUM\n"
-            "##END=\n",
+            f"##END NTUPLES=NMR SPECTRUM\n"
+            f"##END=\n",
         )
 
     def test_ntuples_uses_the_standard_shift_reference_when_present(self):

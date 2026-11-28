@@ -42,7 +42,7 @@ class InputCase(unittest.TestCase):
         contents = BytesIO()
 
         with ZipFile(contents, 'w') as archive:
-            for name, data in members:
+            for (name, data) in members:
                 archive.writestr(name, data)
 
         self.snapshots[ref] = contents.getvalue()
@@ -70,13 +70,13 @@ class InputCase(unittest.TestCase):
 
         self.assertTrue(issues, f'No issue was attributed to {source!r}')
 
-        self.assertTrue(any(all(term.lower() in issue['reason'].lower() for term in evidence)
+        self.assertTrue(any(all((term.lower() in issue['reason'].lower()) for term in evidence)
                             for issue in issues),
                         f'One attributed issue must name {evidence!r}')
 
     def one(self, facts, kind='spectrum', nucleus='1H'):
-        matches = [item for item in facts['representations'] if item['kind'] == kind
-                   and (nucleus is None or item['metadata'].get('nucleus') == nucleus)]
+        matches = [item for item in facts['representations'] if (item['kind'] == kind)
+                   and ((nucleus is None) or (item['metadata'].get('nucleus') == nucleus))]
 
         self.assertEqual(len(matches), 1, f'Expected one {nucleus} {kind}, found {len(matches)}')
 

@@ -30,7 +30,7 @@ def ask(name, *, choices=(), guidance=None):
         if choices:
             print(f'Select {name}:', file=terminal)
 
-            for number, (value, description) in enumerate(choices, 1):
+            for (number, (value, description)) in enumerate(choices, 1):
                 print(f'  {number}) {value}  {description}', file=terminal)
 
             print(f'Choice [1-{len(choices)}; Enter cancels]: ', end='', file=terminal, flush=True)
@@ -43,7 +43,7 @@ def ask(name, *, choices=(), guidance=None):
             raise InputError(f'{name} selection cancelled; no value was chosen.')
 
         if choices:
-            for number, (value, _) in enumerate(choices, 1):
+            for (number, (value, _)) in enumerate(choices, 1):
                 if answer == str(number):
                     return value
 

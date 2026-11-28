@@ -64,7 +64,7 @@ class InputSession:
 
                     issues.append({"source": source_document(entry.source), "reason": str(error)})
 
-            if scope.member is not None and read_sources:
+            if (scope.member is not None) and read_sources:
                 try:
                     read_sources.extend(read_declared_companions(reader, read_sources[0]))
                 except ScopeLimitError as error:
@@ -72,7 +72,7 @@ class InputSession:
 
                     issues.append({"source": source_document(error.source), "reason": str(error)})
 
-        discovered, format_issues = discover_representations(access, read_sources)
+        (discovered, format_issues) = discover_representations(access, read_sources)
 
         if format_issues:
             complete = False
@@ -95,7 +95,7 @@ class InputSession:
 
         if len(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > _MAX_INVENTORY_BYTES:
             raise InputReadError(
-                "Cannot inspect this source: its discovered representation inventory exceeds the "
+                f"Cannot inspect this source: its discovered representation inventory exceeds the "
                 f"{_MAX_INVENTORY_BYTES}-byte result limit; inspect an exact member to narrow the scope"
             )
 
@@ -124,7 +124,7 @@ class InputSession:
     def resolve(self, access: SourceAccess, context_ref: str, identity: str) -> ResolvedRepresentation:
         """Resolve only a choice issued here, rechecking every contributing source."""
 
-        if context_ref != self._context_ref or identity not in self._claims:
+        if (context_ref != self._context_ref) or (identity not in self._claims):
             raise InputReadError("Cannot execute this selection: the representation identity was not issued for this inspection context")
 
         representation = self._claims[identity]

@@ -17,9 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 class OperatorTests(unittest.TestCase):
     def setUp(self):
         # Nested Make probes start as independent invocations, not recursive lanes.
-        self.environment = {key: value for key, value in os.environ.items()
-                            if key not in ('MAKEFLAGS', 'MFLAGS', 'GNUMAKEFLAGS', 'MAKEOVERRIDES',
-                                           'MAKELEVEL', 'MAKEFILES', 'WHEELHOUSE', 'DOCKER_CONTEXT')
+        self.environment = {key: value for (key, value) in os.environ.items()
+                            if (key not in ('MAKEFLAGS', 'MFLAGS', 'GNUMAKEFLAGS', 'MAKEOVERRIDES',
+                                           'MAKELEVEL', 'MAKEFILES', 'WHEELHOUSE', 'DOCKER_CONTEXT'))
                             and not key.startswith('NMR_INPUT_')}
 
     def terminal(self, code, answer):
