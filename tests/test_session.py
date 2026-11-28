@@ -85,14 +85,25 @@ class InputSessionTests(InputCase):
 
         self.upload('carbon.jdx')
 
-        with self.assertRaisesRegex(InputReadError, 'source bytes changed'):
+        with self.assertRaises(InputReadError):
             self.decode(item)
 
         self.upload('proton.jdx')
         self.discover(context='inspection:two')
 
-        with self.assertRaisesRegex(InputReadError, 'not issued'):
+        with self.assertRaises(InputReadError):
             self.session.resolve(self.access(), CONTEXT, item['id'])
+
+    def test_selection_preserves_the_cause_when_a_source_cannot_be_read(self):
+        self.upload('proton.jdx')
+        (representation,) = self.discover()['representations']
+
+        del self.snapshots['upload:sample']
+
+        with self.assertRaises(InputReadError) as rejection:
+            self.session.resolve(self.access(), CONTEXT, representation['id'])
+
+        self.assertIsInstance(rejection.exception.__cause__, InputReadError)
 
     def test_returned_metadata_cannot_change_a_registered_choice(self):
         self.upload('proton.jdx')

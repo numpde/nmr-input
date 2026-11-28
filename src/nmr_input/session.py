@@ -12,7 +12,9 @@ from nmr_input.access import ReadSource, ScopeLimitError, SourceAccess
 from nmr_input.errors import InputReadError
 
 from nmr_input.formats import (
-    DiscoveredRepresentation, decode_representation, discover_representations,
+    DiscoveredRepresentation,
+    decode_representation,
+    discover_representations,
     read_declared_companions,
 )
 
@@ -32,7 +34,12 @@ class ResolvedRepresentation:
     reads: tuple[ReadSource, ...]
 
     def decode(self, directory: Path, *, processing: str) -> DecodedSpectrum:
-        return decode_representation(directory, self.representation, self.reads, processing=processing)
+        return decode_representation(
+            directory,
+            self.representation,
+            self.reads,
+            processing=processing,
+        )
 
 
 class InputSession:
@@ -72,75 +79,114 @@ class InputSession:
 
                     issues.append({"source": source_document(error.source), "reason": str(error)})
 
-        (discovered, format_issues) = discover_representations(access, read_sources)
+        (discovered_representations, discovery_issues) = discover_representations(access, read_sources)
 
-        if format_issues:
+        if discovery_issues:
             complete = False
 
-            issues.extend(format_issues)
+            issues.extend(discovery_issues)
 
-        identities = {item.key: self._register(context_ref, item) for item in discovered}
+        representation_ids = {
+            representation.key: self._register(context_ref, representation)
+            for representation in discovered_representations
+        }
+
         representations = []
 
-        for item in discovered:
-            representations.append({
-                "id": identities[item.key],
-                "kind": item.kind,
-                "sources": [source_document(component.source) for component in item.components],
-                "metadata": deepcopy(item.metadata),
-                "related_ids": [identities[key] for key in item.related_keys if key in identities],
-            })
+        for representation in discovered_representations:
+            representations.append(
+                {
+                    "id": representation_ids[representation.key],
+                    "kind": representation.kind,
+                    "sources": [
+                        source_document(component.source)
+                        for component in representation.components
+                    ],
+                    "metadata": deepcopy(representation.metadata),
+                    "related_ids": [
+                        representation_ids[related_key]
+                        for related_key in representation.related_keys
+                        if related_key in representation_ids
+                    ],
+                },
+            )
 
-        result = {"representations": representations, "complete": complete, "issues": issues}
+        inventory = {"representations": representations, "complete": complete, "issues": issues}
 
-        if len(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > _MAX_INVENTORY_BYTES:
+        inventory_json = json.dumps(inventory, ensure_ascii=False, separators=(",", ":"))
+        inventory_size_bytes = len(inventory_json.encode("utf-8"))
+
+        if inventory_size_bytes > _MAX_INVENTORY_BYTES:
             raise InputReadError(
                 f"Cannot inspect this source: its discovered representation inventory exceeds the "
                 f"{_MAX_INVENTORY_BYTES}-byte result limit; inspect an exact member to narrow the scope"
             )
 
-        return result
+        return inventory
 
-    def _register(self, context_ref: str, item: DiscoveredRepresentation) -> str:
-        document = {
+    def _register(self, context_ref: str, representation: DiscoveredRepresentation) -> str:
+        identity_document = {
             "context_ref": context_ref,
-            "locator": item.locator,
-            "kind": item.kind,
-            "components": [{"role": component.role, "source": source_document(component.source),
-                            "digest": component.digest} for component in item.components],
-            "metadata": item.metadata,
+            "locator": representation.locator,
+            "kind": representation.kind,
+            "components": [
+                {
+                    "role": component.role,
+                    "source": source_document(component.source),
+                    "digest": component.digest,
+                }
+                for component in representation.components
+            ],
+            "metadata": representation.metadata,
         }
 
-        payload = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        serialized_identity = json.dumps(
+            identity_document,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
 
-        identity = _TOKEN_PREFIX + urlsafe_b64encode(
-            hmac.digest(self._token_key, payload, "sha256")
-        ).decode("ascii").rstrip("=")
+        identity_bytes = serialized_identity.encode("utf-8")
 
-        self._claims[identity] = item
+        signature = hmac.digest(self._token_key, identity_bytes, "sha256")
 
-        return identity
+        encoded_signature = (
+            urlsafe_b64encode(signature)
+            .decode("ascii")
+            .rstrip("=")
+        )
+
+        representation_id = _TOKEN_PREFIX + encoded_signature
+
+        self._claims[representation_id] = representation
+
+        return representation_id
 
     def resolve(self, access: SourceAccess, context_ref: str, identity: str) -> ResolvedRepresentation:
         """Resolve only a choice issued here, rechecking every contributing source."""
 
         if (context_ref != self._context_ref) or (identity not in self._claims):
-            raise InputReadError("Cannot execute this selection: the representation identity was not issued for this inspection context")
+            raise InputReadError(
+                "Cannot resolve this representation: the selection was not issued for this inspection context"
+            )
 
         representation = self._claims[identity]
-        current = []
+        verified_reads = []
 
         for component in representation.components:
             try:
-                read = access.read(component.source)
+                source_read = access.read(component.source)
             except InputReadError as error:
                 raise InputReadError(
-                    "Cannot execute this selection: the representation is unavailable in the current inspection context"
+                    "Cannot resolve this representation: a selected source could not be read"
                 ) from error
 
-            if read.digest != component.digest:
-                raise InputReadError("Cannot execute this selection: the representation source bytes changed after inspection")
+            if source_read.digest != component.digest:
+                raise InputReadError(
+                    "Cannot resolve this representation: its source bytes changed after inspection"
+                )
 
-            current.append(read)
+            verified_reads.append(source_read)
 
-        return ResolvedRepresentation(representation, tuple(current))
+        return ResolvedRepresentation(representation, tuple(verified_reads))
