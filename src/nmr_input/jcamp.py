@@ -46,14 +46,21 @@ def read_jcamp_spectrum(
             _reject(f"the observed nucleus is not {required_nucleus}")
 
     if any(
-        (name.startswith("_datatype_") and blocks)
-        for (name, blocks) in parameters.items()
+        (
+            (name.startswith("_datatype_") and blocks)
+            for (name, blocks) in parameters.items()
+        ),
     ):
         _reject("the file contains more than one data block")
 
-    material_warnings = [item for item in parser_warnings if not re.fullmatch(
-        r"JCAMP-DX key without value: (?:ORIGIN|OWNER|\$SYMBOL)", str(item.message)
-    )]
+    material_warnings = [
+        item
+        for item in parser_warnings
+        if not re.fullmatch(
+            r"JCAMP-DX key without value: (?:ORIGIN|OWNER|\$SYMBOL)",
+            str(item.message),
+        )
+    ]
 
     if material_warnings:
         _reject(
@@ -263,38 +270,62 @@ def _validate_ntuple_checkpoints(
             _reject("an NTUPLES X checkpoint or its precision overflows after FACTOR scaling")
 
         if start >= x_axis.size:
-            _reject(f"NTUPLES {channel} row {row_number} has an X checkpoint "
-                    f"that disagrees with FIRST, LAST, and VAR_DIM")
+            _reject(
+                f"NTUPLES {channel} row {row_number} has an X checkpoint "
+                f"that disagrees with FIRST, LAST, and VAR_DIM",
+            )
 
         if checkpoint_mode is None:
             # Standard files encode physical X/FACTOR checkpoints. NMRium's
             # admitted v21 export encodes one-based point coordinates instead.
-            direct_matches = np.isclose(direct_checkpoint, x_axis[start],
-                                        rtol=8 * np.finfo(float).eps, atol=tolerance)
+            direct_matches = np.isclose(
+                direct_checkpoint,
+                x_axis[start],
+                rtol=8 * np.finfo(float).eps,
+                atol=tolerance,
+            )
 
-            indexed_matches = np.isclose(indexed_checkpoint, x_axis[start],
-                                         rtol=8 * np.finfo(float).eps, atol=tolerance)
+            indexed_matches = np.isclose(
+                indexed_checkpoint,
+                x_axis[start],
+                rtol=8 * np.finfo(float).eps,
+                atol=tolerance,
+            )
 
             if direct_matches == indexed_matches:
-                _reject(f"NTUPLES {channel} row {row_number} has an X checkpoint "
-                        f"that disagrees with FIRST, LAST, and VAR_DIM")
+                _reject(
+                    f"NTUPLES {channel} row {row_number} has an X checkpoint "
+                    f"that disagrees with FIRST, LAST, and VAR_DIM",
+                )
 
             checkpoint_mode = "direct" if direct_matches else "indexed"
 
         scaled_checkpoint = direct_checkpoint if checkpoint_mode == "direct" else indexed_checkpoint
 
         if not np.isclose(
-            scaled_checkpoint, x_axis[start],
-            rtol=8 * np.finfo(float).eps, atol=tolerance,
+            scaled_checkpoint,
+            x_axis[start],
+            rtol=8 * np.finfo(float).eps,
+            atol=tolerance,
         ):
-            _reject(f"NTUPLES {channel} row {row_number} has an X checkpoint "
-                    f"that disagrees with FIRST, LAST, and VAR_DIM")
+            _reject(
+                f"NTUPLES {channel} row {row_number} has an X checkpoint "
+                f"that disagrees with FIRST, LAST, and VAR_DIM",
+            )
 
-        if overlap and not np.isclose(
-            values[0], previous_y, rtol=0, atol=y_roundoff,
+        if (
+            (overlap) and
+            not np.isclose(
+                values[0],
+                previous_y,
+                rtol=0,
+                atol=y_roundoff,
+            )
         ):
-            _reject(f"NTUPLES {channel} row {row_number} has a Y checkpoint "
-                    f"that disagrees with the preceding row")
+            _reject(
+                f"NTUPLES {channel} row {row_number} has a Y checkpoint "
+                f"that disagrees with the preceding row",
+            )
 
         point = start + values.size
         previous_y = values[-1]

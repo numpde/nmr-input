@@ -16,7 +16,8 @@ class InputOperation:
 TEXT = {"type": "string", "minLength": 1}
 
 SOURCE_SCHEMA = {
-    "type": "object", "additionalProperties": False,
+    "type": "object",
+    "additionalProperties": False,
     "properties": {"upload_ref": TEXT, "member": {"type": ["string", "null"]}},
     "required": ["upload_ref", "member"],
 }
@@ -32,9 +33,14 @@ INSPECT_SOURCE = InputOperation(
     "inspect_source",
     "Discover every recognized representation in a source or exact ZIP-member scope. "
     "The result preserves source identities, relationships, scientific metadata and partial-discovery issues.",
-    {"type": "object", "additionalProperties": False,
-     "properties": {"source": SOURCE_SCHEMA}, "required": ["source"]},
+    {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"source": SOURCE_SCHEMA},
+        "required": ["source"],
+    },
 )
+
 
 def decode_source(source: object) -> SourceRef:
     """Admit an exact source identity that the worker can receive as UTF-8."""

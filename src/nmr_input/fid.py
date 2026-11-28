@@ -20,8 +20,11 @@ def process_jcamp_fid(path: str | Path) -> tuple[SourceSpectrum, bool]:
     except (AttributeError, IndexError, TypeError, ValueError) as error:
         raise SpectrumReadError("Cannot process this JCAMP-DX FID because its complex data could not be decoded") from error
 
-    if (not isinstance(decoded, list) or (len(decoded) != 2)
-            or any((not isinstance(channel, np.ndarray) or (channel.ndim != 1)) for channel in decoded)):
+    if (
+        (not isinstance(decoded, list)) or
+        (len(decoded) != 2) or
+        any((not isinstance(channel, np.ndarray) or (channel.ndim != 1)) for channel in decoded)
+    ):
         raise SpectrumReadError("Cannot process this JCAMP-DX FID because it does not contain one complex trace")
 
     (real, imaginary) = (np.asarray(channel, dtype=np.float64) for channel in decoded)
@@ -46,19 +49,34 @@ def process_jcamp_fid(path: str | Path) -> tuple[SourceSpectrum, bool]:
     return process_complex_fid(real, imaginary, sweep_ppm, frequency_mhz, center_ppm)
 
 
-def process_complex_fid(real, imaginary, sweep_ppm: float, frequency_mhz: float,
-                        center_ppm: float) -> tuple[SourceSpectrum, bool]:
+def process_complex_fid(
+    real,
+    imaginary,
+    sweep_ppm: float,
+    frequency_mhz: float,
+    center_ppm: float,
+) -> tuple[SourceSpectrum, bool]:
     """Apply the qualified automatic pipeline to one admitted complex trace."""
     real = np.asarray(real, dtype=np.float64)
     imaginary = np.asarray(imaginary, dtype=np.float64)
 
-    if ((real.ndim != 1) or (imaginary.ndim != 1) or (real.size < 2)
-            or (real.size != imaginary.size)
-            or not np.all(np.isfinite(real)) or not np.all(np.isfinite(imaginary))):
+    if (
+        (real.ndim != 1) or
+        (imaginary.ndim != 1) or
+        (real.size < 2) or
+        (real.size != imaginary.size) or
+        (not np.all(np.isfinite(real))) or
+        (not np.all(np.isfinite(imaginary)))
+    ):
         raise SpectrumReadError("Cannot process this FID because its complex trace is incomplete")
 
-    if (not np.isfinite(sweep_ppm) or not np.isfinite(frequency_mhz) or not np.isfinite(center_ppm)
-            or (sweep_ppm <= 0) or (frequency_mhz <= 0)):
+    if (
+        (not np.isfinite(sweep_ppm)) or
+        (not np.isfinite(frequency_mhz)) or
+        (not np.isfinite(center_ppm)) or
+        (sweep_ppm <= 0) or
+        (frequency_mhz <= 0)
+    ):
         raise SpectrumReadError("Cannot process this FID because its sweep width, frequency or reference is invalid")
 
     dwell_seconds = 1 / (sweep_ppm * frequency_mhz)
@@ -69,8 +87,12 @@ def process_complex_fid(real, imaginary, sweep_ppm: float, frequency_mhz: float,
     magnitude = (float(np.max(phased.real)) > 0) and ((-float(np.min(phased.real))) > (0.2 * float(np.max(phased.real))))
     intensities = np.abs(phased) if magnitude else phased.real
 
-    ppm = np.linspace(center_ppm - sweep_ppm / 2, center_ppm + sweep_ppm / 2,
-                      intensities.size, dtype=np.float64)
+    ppm = np.linspace(
+        center_ppm - sweep_ppm / 2,
+        center_ppm + sweep_ppm / 2,
+        intensities.size,
+        dtype=np.float64,
+    )
 
     return (SourceSpectrum(ppm=ppm, intensities=np.asarray(intensities, dtype=np.float64)), magnitude)
 

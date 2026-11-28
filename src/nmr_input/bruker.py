@@ -25,8 +25,11 @@ def read_bruker_pdata(
             warnings.simplefilter("ignore")
 
             (parameters, intensities) = ng.bruker.read_pdata(
-                Path(processed_directory), bin_files=["1r"], procs_files=["procs"],
-                read_acqus=False, scale_data=True,
+                Path(processed_directory),
+                bin_files=["1r"],
+                procs_files=["procs"],
+                read_acqus=False,
+                scale_data=True,
             )
     except (KeyError, IndexError, TypeError, ValueError, FileNotFoundError) as cause:
         raise SpectrumReadError("Cannot read the selected Bruker spectrum: its 1r/procs pair could not be decoded") from cause
@@ -52,10 +55,13 @@ def read_bruker_pdata(
 
     # A library warning (for example, missing optional intensity scaling) is
     # not a scientific verdict. Establish the facts used by this reader below.
-    if (not isinstance(intensities, np.ndarray)
-            or (intensities.ndim != 1) or (intensities.size < 2)
-            or (intensities.size != procs.get("SI"))
-            or not np.all(np.isfinite(intensities))):
+    if (
+        (not isinstance(intensities, np.ndarray)) or
+        (intensities.ndim != 1) or
+        (intensities.size < 2) or
+        (intensities.size != procs.get("SI")) or
+        (not np.all(np.isfinite(intensities)))
+    ):
         raise SpectrumReadError("Cannot read the selected Bruker spectrum: 1r must contain finite one-dimensional data with at least two points, and its point count must match SI in procs")
 
     try:
