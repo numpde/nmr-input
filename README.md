@@ -142,7 +142,7 @@ Projection and output budgets belong to the actual consumer boundary. Provider
 adapters bind every source against their admitted Upload set and use the SDK's
 `UploadFeedback` encoder before `ToolReply` or model history. That encoder checks
 permissions, projects diagnostic text and bounds the complete encoded response.
-The coordinated SDK target for this boundary is `provider-core` 0.8.0.
+The coordinated SDK target for this boundary is `provider-core` 0.9.0.
 The library does not serialize diagnostic snapshots into model-facing JSON or
 apply a guessed model budget. Private transport uses the shared diagnostic codec.
 
