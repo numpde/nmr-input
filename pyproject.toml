@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nmr-input"
-version = "0.2.2"
+version = "0.2.3"
 description = "Discover, decode and explicitly process scientific NMR inputs."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
-dependencies = ["nmr-diagnostics==0.1.0"]
+dependencies = ["nmr-diagnostics==0.1.1"]
 
 [project.optional-dependencies]
 scientific = [
