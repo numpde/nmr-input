@@ -3,7 +3,7 @@
     "5231689c6ac8156cd155cfb98c3fd6fb252c3e7e9bd3d78b64d3c55f132624c9": "adc9c90a8475c9efce59d6dbe2bfdfc3a68a9806a83b7771245ac6e9bb0e8649",
     "5a1c827cd97488a2bf6d38f15811a03ebeb691f1f0427d063e739b03d8180f8c": "bef244ddd8065588ca90f7f72a489eeee30654969860adc7a9aa302de50aff20",
     "6e698b07cd71d12034664a3414ce0bb7bf5cd87cf750b03e33e439fb31dc13bd": "dbecdc753e32300c6318a6806cbe5f79c09bd693c33c93b4ab7bf3d476afbb5e",
-    "84f03c0958eed09bf731baf368f317fade06929e2c3449e60891ab62b2f9c070": "f7b86e9f5c20894116fc2287fefb5455e7d0c8dd42e69f518f91f7beeb93d1cd",
+    "8509b5c53faaeb9548b54f6c3986eba1341d6e7aa2aab41ae0ddb3dbdca8b52a": "c18e516b42e32acb4e9967170da76c3a3a930957128ba7baa4adee5490c523c9",
     "d3837938ae715fc0fe3c39c0202de3a8853aff22ca66781ddc2ade7554b7e2cc": "a54602d0aa61fb25ac030b1d7b0faf0c8cfec508290d4d824198d6b43647ec1b",
     "e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d": "dba7fdfe24e302f46bae562f55d66cc367c0618abae9894a1ebec93dc8f0e511",
     "fffe29a1ef00883599d1dc2c51aa2e5d80afe49523c261a74933df395c15c520": "6002f29765e5bc1a3be4a1b92ed56b64968a0fecba73e7f81cd536d0c40f4fa3"
@@ -13,15 +13,16 @@
     "lock-version": "1.0",
     "packages": [
       {
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/91c52cdf1f6e449bc774bec4fa3d19ebeb599455/simple/nmr-diagnostics.html",
         "name": "nmr-diagnostics",
-        "version": "0.1.0a9",
+        "version": "0.1.0",
         "wheels": [
           {
             "hashes": {
-              "sha256": "84f03c0958eed09bf731baf368f317fade06929e2c3449e60891ab62b2f9c070"
+              "sha256": "8509b5c53faaeb9548b54f6c3986eba1341d6e7aa2aab41ae0ddb3dbdca8b52a"
             },
-            "name": "nmr_diagnostics-0.1.0a9-py3-none-any.whl",
-            "path": "/wheels/nmr_diagnostics-0.1.0a9-py3-none-any.whl"
+            "name": "nmr_diagnostics-0.1.0-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/nmr-diagnostics-v0.1.0/nmr_diagnostics-0.1.0-py3-none-any.whl"
           }
         ]
       },

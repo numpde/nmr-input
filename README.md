@@ -73,13 +73,11 @@ a licence grant for this package's code.
 
 ## Consumer installation
 
-Version 0.2.1a1 is currently a local candidate. Qualification requires Python 3.14
-and its matching `nmr-diagnostics` candidate; neither candidate is claimed to be
-published by these instructions. Bind the qualified wheels and their SHA-256
-hashes in the consumer's existing Wheelhouse project. The package build writes
-the exact artifact hashes and qualification receipts into the selected output
-directory. The diagnostics candidate is pinned separately in
-`builds/package/pyproject.toml` and the qualification lock.
+Version 0.2.1 requires Python 3.14 and `nmr-diagnostics==0.1.0`. Declare the
+released wheels and their SHA-256 hashes in the consumer's existing Wheelhouse
+project. Release assets include the exact wheel metadata, a simple package
+listing, checksums and qualification records. The package's own dependency
+declarations and lock are in `builds/package/`.
 
 Run the consumer's existing acquisition lane to populate its selected wheel
 pool, then build offline. Production activation requires published artifacts
@@ -144,6 +142,7 @@ Projection and output budgets belong to the actual consumer boundary. Provider
 adapters bind every source against their admitted Upload set and use the SDK's
 `UploadFeedback` encoder before `ToolReply` or model history. That encoder checks
 permissions, projects diagnostic text and bounds the complete encoded response.
+The coordinated SDK target for this boundary is `provider-core` 0.8.0.
 The library does not serialize diagnostic snapshots into model-facing JSON or
 apply a guessed model budget. Private transport uses the shared diagnostic codec.
 
