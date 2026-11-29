@@ -151,9 +151,11 @@ The lightweight `nmr_input.operations` module provides `INSPECT_SOURCE`,
 contracts when constructing interpreter tools. `InputArgumentsError` reports
 invalid operation arguments, `InputReadError` reports source/discovery/selection
 failures, and `SpectrumReadError` reports decoding failures. They preserve
-deferred diagnostic evidence and remain `ValueError` subclasses. Default string
-and repr rendering withholds dynamic values; consumers select an authorized view
-at the output boundary. Transport-level error envelopes belong to consumers.
+deferred diagnostic evidence and remain `ValueError` subclasses. Filesystem I/O
+failures propagate as operational exceptions rather than scientific input issues.
+Default string and repr rendering withholds dynamic values; consumers select an
+authorized view at the output boundary. Transport-level error envelopes belong
+to consumers.
 
 The suite covers processed JCAMP encodings, supported 1D FIDs, Bruker processed
 pairs and vendor companions, synthetic JEOL data, NMRium v21 resources and stored

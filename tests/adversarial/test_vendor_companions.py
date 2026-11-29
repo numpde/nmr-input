@@ -1,12 +1,38 @@
 """Companion names do not grant permission to merge experiments or Uploads."""
 
 import struct
+from unittest.mock import patch
 
 from tests.helpers import specimen, InputCase
+from nmr_input.bruker import read_bruker_pdata
 from nmr_input.refs import SourceRef
 
 
 class VendorCompanionTests(InputCase):
+    def test_lost_bruker_scratch_files_are_operational_failures(self):
+        for phase in ('discovery', 'decoding'):
+            for missing_file in ('1r', 'procs'):
+                with self.subTest(phase=phase, missing_file=missing_file):
+                    self.archive([
+                        ('experiment/1r', specimen('bruker-1r.bin').read_bytes()),
+                        ('experiment/procs', specimen('bruker-procs.txt').read_bytes()),
+                        ('proton.jdx', specimen('proton.jdx').read_bytes()),
+                    ])
+                    facts = self.discover()
+                    selected = next(item for item in facts.representations
+                                    if item.sources[0].member == 'experiment/1r')
+
+                    def remove_scratch_file(directory, **options):
+                        (directory / missing_file).unlink()
+                        return read_bruker_pdata(directory, **options)
+
+                    with patch('nmr_input.formats.read_bruker_pdata', side_effect=remove_scratch_file):
+                        with self.assertRaises(FileNotFoundError):
+                            if phase == 'discovery':
+                                self.discover()
+                            else:
+                                self.decode(selected)
+
     def test_truncated_jeol_does_not_turn_into_a_complete_inventory(self):
         self.upload('truncated.jdf', contents=specimen('synthetic.jdf').read_bytes()[:4096])
         facts = self.discover()

@@ -20,23 +20,29 @@ def read_bruker_pdata(
 ) -> SourceSpectrum:
     """Decode a selected 1r/procs pair and its endpoint-inclusive ppm axis."""
 
-    # nmrglue's discovery defaults may select another component or ascend to
-    # acquisition files. The caller chose this processed pair, not a search root.
+    # Open the selected pair directly: read_pdata silently drops a missing 1r
+    # and can look outside this directory for procs. Lost parser files are I/O
+    # failures, not evidence that the immutable source bytes are malformed.
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
 
-            (parameters, intensities) = ng.bruker.read_pdata(
-                Path(processed_directory),
-                bin_files=["1r"],
-                procs_files=["procs"],
-                read_acqus=False,
-                scale_data=True,
+            directory = Path(processed_directory)
+            procs = ng.bruker.read_jcamp(directory / "procs")
+            parameters = {"procs": procs}
+            shape, submatrix_shape = ng.bruker.guess_shape_and_submatrix_shape(parameters)
+
+            (_, intensities) = ng.bruker.read_pdata_binary(
+                directory / "1r",
+                shape=shape,
+                submatrix_shape=submatrix_shape,
+                big=procs.get("BYTORDP") == 1,
+                isfloat=procs.get("DTYPP") == 2,
             )
-    except (KeyError, IndexError, TypeError, ValueError, FileNotFoundError) as cause:
+            intensities = ng.bruker.scale_pdata(parameters, intensities)
+    except (KeyError, IndexError, TypeError, ValueError) as cause:
         raise SpectrumReadError("Cannot read the selected Bruker spectrum: its 1r/procs pair could not be decoded") from cause
 
-    procs = parameters.get("procs", {})
     nucleus = procs.get("AXNUC")
     dimension = procs.get("PPARMOD") + 1 if type(procs.get("PPARMOD")) is int else None
 
@@ -48,11 +54,6 @@ def read_bruker_pdata(
 
     # A library warning (for example, missing optional intensity scaling) is
     # not a scientific verdict. Establish the facts used by this reader below.
-    if not isinstance(intensities, np.ndarray):
-        intensity_type = type(intensities).__name__
-
-        raise SpectrumReadError(t"Cannot read 1r: {intensity_type=} is not a NumPy array.")
-
     if intensities.ndim != 1:
         intensity_dimensions = intensities.ndim
 
