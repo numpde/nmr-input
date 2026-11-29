@@ -185,4 +185,4 @@ class InputSession:
 
             verified_reads.append(source_read)
 
-        return ResolvedRepresentation(representation, tuple(verified_reads))
+        return ResolvedRepresentation(deepcopy(representation), tuple(verified_reads))

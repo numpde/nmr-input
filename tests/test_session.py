@@ -5,7 +5,7 @@ import sys
 
 import numpy as np
 
-from tests.helpers import CONTEXT, InputCase
+from tests.helpers import CONTEXT, InputCase, specimen
 from nmr_input.errors import InputReadError
 
 
@@ -113,3 +113,19 @@ class InputSessionTests(InputCase):
 
         self.assertEqual(resolved.representation.metadata['dimension'], 1)
         self.assertEqual(self.decode(item).spectrum.ppm.size, 257)
+
+    def test_resolved_metadata_cannot_change_a_later_selection(self):
+        self.archive([
+            ('annotations.sdf', specimen('annotations.sdf').read_bytes()),
+            ('proton.jdx', specimen('proton.jdx').read_bytes()),
+        ])
+        item = self.one(self.discover())
+        resolved = self.session.resolve(self.access(), CONTEXT, item.id)
+
+        resolved.representation.metadata['dimension'] = 2
+        resolved.representation.metadata['annotations'][0]['assignment']['atoms'].append('caller-note')
+        selected_again = self.session.resolve(self.access(), CONTEXT, item.id)
+
+        self.assertEqual(1, selected_again.representation.metadata['dimension'])
+        self.assertNotIn('caller-note', selected_again.representation.metadata['annotations'][0]['assignment']['atoms'])
+        self.assertEqual(257, selected_again.decode(self.root, processing='as_stored').spectrum.ppm.size)
