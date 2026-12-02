@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import errno
+import struct
 from io import BytesIO
 from tempfile import TemporaryDirectory
 import unittest
@@ -16,6 +17,56 @@ from nmr_input.access import ScopeLimitError, SnapshotAccess, SourceAccess, _rea
 
 
 class SourceAccessTests(unittest.TestCase):
+    def test_overflow_probe_reads_only_one_byte_past_the_selected_budget(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, "w") as archive:
+            archive.writestr("spectrum.jdx", b"x")
+
+        access = SnapshotAccess({"upload:chosen": archive_bytes.getvalue()}, max_member_bytes=65536)
+        source = SourceRef("upload:chosen", "spectrum.jdx")
+
+        for scope_bytes, requests in ((None, [65536, 1]), (3, [4])):
+            with self.subTest(scope_bytes=scope_bytes):
+                stream = BytesIO(b"x" * 65537)
+                stream.read = Mock(wraps=stream.read)
+
+                with patch.object(ZipFile, "open", return_value=stream):
+                    with self.assertRaises(InputReadError):
+                        access.read(source, scope_bytes=scope_bytes)
+
+                self.assertEqual(requests, [call.args[0] for call in stream.read.call_args_list])
+
+    def test_unsupported_zip_version_is_a_read_rejection_with_original_cause(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, "w") as archive:
+            archive.writestr("spectrum.jdx", b"spectrum")
+
+        contents = bytearray(archive_bytes.getvalue())
+        struct.pack_into("<H", contents, contents.index(b"PK\x01\x02") + 6, 1000)
+        access = SnapshotAccess({"upload:chosen": bytes(contents)})
+
+        with self.assertRaisesRegex(InputReadError, "unsupported ZIP version") as caught:
+            access.members("upload:chosen")
+
+        self.assertIsInstance(caught.exception.__cause__, NotImplementedError)
+
+    def test_forged_low_entry_count_does_not_admit_an_excessive_exact_read(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, "w") as archive:
+            for index in range(4097):
+                archive.writestr(str(index), b"x")
+
+        contents = bytearray(archive_bytes.getvalue())
+        struct.pack_into("<HH", contents, contents.rindex(b"PK\x05\x06") + 8, 1, 1)
+        access = SnapshotAccess({"upload:chosen": bytes(contents)})
+
+        with patch.object(ZipFile, "open", side_effect=AssertionError("Excessive index opened a decoder")):
+            with self.assertRaisesRegex(InputReadError, "4096"):
+                access.read(SourceRef("upload:chosen", "0"))
+
     def test_snapshot_metadata_does_not_require_scratch_or_expand_member_budgets(self):
         archive_bytes = BytesIO()
 

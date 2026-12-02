@@ -226,8 +226,9 @@ class SnapshotAccess:
     def _read_stream(self, source: SourceRef, stream, scope_bytes: int | None) -> ReadSource:
         chunks = []
         bytes_read = 0
+        read_budget = self.max_member_bytes if scope_bytes is None else min(self.max_member_bytes, scope_bytes)
 
-        while chunk := _read_chunk(stream, 64 * 1024):
+        while chunk := _read_chunk(stream, min(64 * 1024, max(1, read_budget + 1 - bytes_read))):
             bytes_read += len(chunk)
 
             if bytes_read > self.max_member_bytes:
@@ -301,10 +302,15 @@ class SnapshotAccess:
 
         try:
             archive = ZipFile(BytesIO(contents))
-        except (BadZipFile, UnicodeDecodeError) as error:
-            raise InputReadError("Cannot inspect archive members: the selected Upload is not a readable ZIP") from error
+        except (BadZipFile, UnicodeDecodeError, NotImplementedError) as error:
+            raise InputReadError(
+                "Cannot inspect archive members: the selected Upload is not a readable ZIP or uses an unsupported ZIP version"
+            ) from error
 
         with archive:
+            if len(archive.infolist()) > 4096:
+                raise InputReadError("Cannot inspect this ZIP: it exceeds the 4096-member inspection limit")
+
             yield archive
 
     def _preflight_archive(self, contents: bytes) -> None:
@@ -401,9 +407,6 @@ class SourceAccess(SnapshotAccess):
 
 
 def _member_entries(upload_ref: str, member_infos: list[ZipInfo]) -> tuple[SourceEntry, ...]:
-    if len(member_infos) > 4096:
-        raise InputReadError("Cannot inspect this ZIP: it exceeds the 4096-member inspection limit")
-
     # repo-check: allow-tuple-generator -- Reuse one immutable inventory for byte limits and the member listing.
     return tuple(
         SourceEntry(SourceRef(upload_ref, info.filename), info.file_size)
