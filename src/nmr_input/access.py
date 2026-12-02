@@ -51,7 +51,7 @@ class ScopeReader:
 
     def __init__(
         self,
-        access: "SourceAccess",
+        access: "SnapshotAccess",
         root: SourceRef,
         entries: tuple[SourceEntry, ...],
         archive: ZipFile | None = None,
@@ -113,16 +113,12 @@ class ScopeReader:
         return (self._access.scope(source)[0], None)
 
 
-class SourceAccess:
-    """Read immutable source snapshots with bounded archive-member access.
-
-    The caller supplies snapshot bytes and a directory for parser scratch files.
-    """
+class SnapshotAccess:
+    """Read immutable snapshot bytes and ZIP members without filesystem scratch."""
 
     def __init__(
         self,
         snapshots: dict[str, bytes],
-        directory: Path,
         *,
         max_member_bytes: int = 128 * 1024 * 1024,
         max_scope_bytes: int = 256 * 1024 * 1024,
@@ -131,9 +127,20 @@ class SourceAccess:
             raise TypeError("Cannot create source access: every snapshot must contain immutable bytes")
 
         self.snapshots = snapshots
-        self.directory = directory
         self.max_member_bytes = max_member_bytes
         self.max_scope_bytes = max_scope_bytes
+
+    @sensitivity(Sensitivity.INPUT, independent=True)
+    def members(self, upload_ref: str) -> tuple[SourceEntry, ...]:
+        """List ZIP metadata without spending an expanded-byte discovery budget."""
+        with self._archive(self._upload(upload_ref)) as archive:
+            member_infos = archive.infolist()
+            _member_index(member_infos)
+            entries = _member_entries(upload_ref, member_infos)
+
+        _require_listing_budget(entries)
+
+        return entries
 
     @contextmanager
     def scope_reader(self, source: SourceRef):
@@ -187,18 +194,7 @@ class SourceAccess:
 
             return (SourceEntry(source, member_info.file_size),)
 
-        if len(member_infos) > 4096:
-            raise InputReadError("Cannot inspect this ZIP: it exceeds the 4096-member inspection limit")
-
-        # repo-check: allow-tuple-generator -- Reuse one immutable inventory for byte limits and the member listing.
-        entries = tuple(
-            SourceEntry(
-                SourceRef(source.upload_ref, member_info.filename),
-                member_info.file_size,
-            )
-            for member_info in member_infos
-            if not member_info.is_dir()
-        )
+        entries = _member_entries(source.upload_ref, member_infos)
 
         if sum(entry.byte_length for entry in entries) > self.max_scope_bytes:
             inspection_budget = self.max_scope_bytes
@@ -207,22 +203,7 @@ class SourceAccess:
                 t"Cannot inspect this ZIP: its members exceed {inspection_budget=} bytes."
             )
 
-        member_listing = {
-            "members": [
-                {"name": entry.source.member, "byte_length": entry.byte_length}
-                for entry in entries
-            ],
-        }
-
-        member_listing_size_bytes = len(
-            json.dumps(member_listing, ensure_ascii=False).encode("utf-8"),
-        )
-
-        if member_listing_size_bytes > (256 * 1024):
-            raise InputReadError(
-                "Cannot inspect this ZIP: its member listing exceeds the 262144-byte inspection limit; "
-                "an exact member can still be inspected if known"
-            )
+        _require_listing_budget(entries)
 
         return entries
 
@@ -402,6 +383,48 @@ class SourceAccess:
             )
 
         return member_info
+
+
+class SourceAccess(SnapshotAccess):
+    """Snapshot access with caller-owned scratch for scientific format parsers."""
+
+    def __init__(
+        self,
+        snapshots: dict[str, bytes],
+        directory: Path,
+        *,
+        max_member_bytes: int = 128 * 1024 * 1024,
+        max_scope_bytes: int = 256 * 1024 * 1024,
+    ):
+        super().__init__(snapshots, max_member_bytes=max_member_bytes, max_scope_bytes=max_scope_bytes)
+        self.directory = directory
+
+
+def _member_entries(upload_ref: str, member_infos: list[ZipInfo]) -> tuple[SourceEntry, ...]:
+    if len(member_infos) > 4096:
+        raise InputReadError("Cannot inspect this ZIP: it exceeds the 4096-member inspection limit")
+
+    # repo-check: allow-tuple-generator -- Reuse one immutable inventory for byte limits and the member listing.
+    return tuple(
+        SourceEntry(SourceRef(upload_ref, info.filename), info.file_size)
+        for info in member_infos if not info.is_dir()
+    )
+
+
+def _require_listing_budget(entries: tuple[SourceEntry, ...]) -> None:
+    member_listing = {
+        "members": [
+            {"name": entry.source.member, "byte_length": entry.byte_length}
+            for entry in entries
+        ],
+    }
+    member_listing_size_bytes = len(json.dumps(member_listing, ensure_ascii=False).encode("utf-8"))
+
+    if member_listing_size_bytes > (256 * 1024):
+        raise InputReadError(
+            "Cannot inspect this ZIP: its member listing exceeds the 262144-byte inspection limit; "
+            "an exact member can still be inspected if known"
+        )
 
 
 def _require_member_length(result: ReadSource, member_info: ZipInfo) -> None:

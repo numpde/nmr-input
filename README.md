@@ -90,6 +90,13 @@ Use `SourceAccess` for already acquired, immutable bytes and `InputSession` for
 one inspection context. `SourceRef` names an upload and, optionally, an exact
 ZIP member. Acquisition, credentials and upload ownership stay with the caller.
 
+For byte access without scientific parsing, use `SnapshotAccess(snapshots)`
+from `nmr_input.access`; it needs no scratch directory. Its `members(upload_ref)`
+lists ZIP metadata under the member-count and listing-size limits, without
+applying the expanded-byte discovery budget. Exact `read` calls still enforce
+member limits and declared length. `SourceAccess` retains its required explicit
+scratch directory and budgeted scientific discovery behavior.
+
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory

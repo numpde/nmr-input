@@ -12,10 +12,35 @@ from nmr_diagnostics import Sensitivity, render, sensitivity, snapshot
 
 from nmr_input.refs import SourceRef
 from nmr_input.errors import InputReadError
-from nmr_input.access import ScopeLimitError, SourceAccess, _read_chunk
+from nmr_input.access import ScopeLimitError, SnapshotAccess, SourceAccess, _read_chunk
 
 
 class SourceAccessTests(unittest.TestCase):
+    def test_snapshot_metadata_does_not_require_scratch_or_expand_member_budgets(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, "w") as archive:
+            archive.writestr("large.jdx", b"large")
+            archive.writestr("small.jdx", b"x")
+            archive.writestr("folder/", b"")
+
+        access = SnapshotAccess({"upload:chosen": archive_bytes.getvalue()}, max_member_bytes=1, max_scope_bytes=1)
+        entries = access.members("upload:chosen")
+        self.assertEqual([("large.jdx", 5), ("small.jdx", 1)], [
+            (entry.source.member, entry.byte_length) for entry in entries
+        ])
+        self.assertEqual(b"x", access.read(SourceRef("upload:chosen", "small.jdx")).contents)
+
+        with self.assertRaises(InputReadError):
+            access.scope(SourceRef("upload:chosen"))
+
+        with patch.object(ZipFile, "open", side_effect=AssertionError("Oversized member decoded")):
+            with self.assertRaises(InputReadError):
+                access.read(SourceRef("upload:chosen", "large.jdx"))
+
+        with self.assertRaises(InputReadError):
+            SnapshotAccess({"upload:plain": b"plain"}).members("upload:plain")
+
     def test_length_mismatch_still_charges_decoded_bytes_to_the_scope(self):
         archive_bytes = BytesIO()
 
@@ -75,6 +100,9 @@ class SourceAccessTests(unittest.TestCase):
             selected = SourceRef("upload:chosen", "private")
 
             with self.assertRaisesRegex(InputReadError, "NUL"):
+                access.members("upload:chosen")
+
+            with self.assertRaisesRegex(InputReadError, "NUL"):
                 access.scope(source)
 
             with self.assertRaisesRegex(InputReadError, "NUL"):
@@ -130,6 +158,8 @@ class SourceAccessTests(unittest.TestCase):
                 archive.writestr(long_member_name, b"long name")
 
             access = SourceAccess({"upload:chosen": archive_bytes.getvalue()}, Path(directory))
+
+            self.assertEqual(2, sum(entry.source.member == "spectrum.jdx" for entry in access.members("upload:chosen")))
 
             for (zip_member_name, matching_member_count) in (
                 ("missing.jdx", 0),
@@ -215,6 +245,9 @@ class SourceAccessTests(unittest.TestCase):
 
             with self.assertRaisesRegex(InputReadError, "262144-byte inspection limit"):
                 access.scope(SourceRef("upload:chosen"))
+
+            with self.assertRaisesRegex(InputReadError, "262144-byte inspection limit"):
+                access.members("upload:chosen")
 
             self.assertEqual(b"spectrum", access.read(SourceRef("upload:chosen", member)).contents)
 
