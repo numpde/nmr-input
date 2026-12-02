@@ -396,6 +396,9 @@ def _member_index(member_infos: list[ZipInfo]) -> dict[str, tuple[ZipInfo, ...]]
     members_by_name: dict[str, list[ZipInfo]] = {}
 
     for member_info in member_infos:
+        if "\0" in member_info.orig_filename:
+            raise InputReadError("Cannot inspect this ZIP: a member name contains a NUL character")
+
         members_by_name.setdefault(member_info.filename, []).append(member_info)
 
     return {

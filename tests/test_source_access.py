@@ -16,6 +16,32 @@ from nmr_input.access import ScopeLimitError, SourceAccess, _read_chunk
 
 
 class SourceAccessTests(unittest.TestCase):
+    def test_nul_truncated_member_names_are_never_offered_or_selected(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, "w") as archive:
+            archive.writestr("privateXmember.jdx", b"spectrum")
+
+        contents = archive_bytes.getvalue().replace(b"privateXmember.jdx", b"private\0member.jdx")
+
+        with TemporaryDirectory() as directory:
+            access = SourceAccess({"upload:chosen": contents}, Path(directory))
+            source = SourceRef("upload:chosen")
+            selected = SourceRef("upload:chosen", "private")
+
+            with self.assertRaisesRegex(InputReadError, "NUL"):
+                access.scope(source)
+
+            with self.assertRaisesRegex(InputReadError, "NUL"):
+                with access.scope_reader(source):
+                    self.fail("A truncated member name must not enter the scope inventory.")
+
+            with self.assertRaisesRegex(InputReadError, "NUL"):
+                access.scope(selected)
+
+            with self.assertRaisesRegex(InputReadError, "NUL"):
+                access.read(selected)
+
     def test_nested_direct_opens_do_not_disclose_the_previous_sources_member_name(self):
         archive_bytes = BytesIO()
 
