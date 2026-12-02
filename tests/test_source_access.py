@@ -5,7 +5,7 @@ import errno
 from io import BytesIO
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import warnings
 from zipfile import ZipFile, ZipInfo, ZipExtFile, ZIP_BZIP2, ZIP_LZMA
 from nmr_diagnostics import Sensitivity, render, sensitivity, snapshot
@@ -16,6 +16,51 @@ from nmr_input.access import ScopeLimitError, SourceAccess, _read_chunk
 
 
 class SourceAccessTests(unittest.TestCase):
+    def test_length_mismatch_still_charges_decoded_bytes_to_the_scope(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, "w") as archive:
+            archive.writestr("spectrum.jdx", b"x")
+
+        with TemporaryDirectory() as directory:
+            access = SourceAccess({"upload:chosen": archive_bytes.getvalue()}, Path(directory), max_scope_bytes=3)
+            source = SourceRef("upload:chosen", "spectrum.jdx")
+
+            with access.scope_reader(SourceRef("upload:chosen")) as reader:
+                with patch.object(ZipFile, "open", return_value=BytesIO(b"xxx")):
+                    with self.assertRaisesRegex(InputReadError, "decoded length"):
+                        reader.read(source)
+
+                with patch.object(ZipFile, "open", side_effect=AssertionError("Exhausted scope opened a decoder")):
+                    with self.assertRaises(ScopeLimitError):
+                        reader.read(source)
+
+    def test_full_member_reads_require_declared_length_but_open_allows_partial_reads(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, "w") as archive:
+            archive.writestr("spectrum.jdx", b"spectrum")
+
+        with TemporaryDirectory() as directory:
+            access = SourceAccess({"upload:chosen": archive_bytes.getvalue()}, Path(directory))
+            source = SourceRef("upload:chosen", "spectrum.jdx")
+
+            with access.open(source) as stream:
+                self.assertEqual(b"s", stream.read(1))
+
+            self.assertEqual(b"spectrum", access.read(source).contents)
+
+            for decoded in (b"short", b"longer than declared"):
+                with self.subTest(decoded=decoded):
+                    with patch.object(ZipFile, "open", return_value=BytesIO(decoded)):
+                        with self.assertRaisesRegex(InputReadError, "decoded length"):
+                            access.read(source)
+
+                    with access.scope_reader(SourceRef("upload:chosen")) as reader:
+                        with patch.object(ZipFile, "open", return_value=BytesIO(decoded)):
+                            with self.assertRaisesRegex(InputReadError, "decoded length"):
+                                reader.read(source)
+
     def test_nul_truncated_member_names_are_never_offered_or_selected(self):
         archive_bytes = BytesIO()
 

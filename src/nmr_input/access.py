@@ -96,6 +96,9 @@ class ScopeReader:
 
         self._remaining -= max(0, additional_bytes)
 
+        if member_info is not None:
+            _require_member_length(source_read, member_info)
+
         return source_read
 
     def _entry(self, source: SourceRef) -> tuple[SourceEntry, ZipInfo | None]:
@@ -227,6 +230,15 @@ class SourceAccess:
     def read(self, source: SourceRef, *, scope_bytes: int | None = None) -> ReadSource:
         """Read one admitted object once, enforcing the decoder byte limit."""
 
+        if source.member is not None:
+            with self._archive(self._upload(source.upload_ref)) as archive:
+                member_info = self._member(archive, source.member)
+
+                result = self._read_member(archive, member_info, source, scope_bytes)
+                _require_member_length(result, member_info)
+
+                return result
+
         with self.open(source) as stream:
             return self._read_stream(source, stream, scope_bytes)
 
@@ -258,7 +270,7 @@ class SourceAccess:
         archive: ZipFile | None,
         member_info: ZipInfo,
         source: SourceRef,
-        scope_bytes: int,
+        scope_bytes: int | None,
     ) -> ReadSource:
         assert archive is not None
 
@@ -390,6 +402,11 @@ class SourceAccess:
             )
 
         return member_info
+
+
+def _require_member_length(result: ReadSource, member_info: ZipInfo) -> None:
+    if len(result.contents) != member_info.file_size:
+        raise InputReadError("Cannot read the selected ZIP member: decoded length differs from its declared size")
 
 
 def _member_index(member_infos: list[ZipInfo]) -> dict[str, tuple[ZipInfo, ...]]:
