@@ -235,7 +235,7 @@ class SnapshotAccess:
                 member_budget_bytes = self.max_member_bytes
 
                 raise InputReadError(
-                    t"Cannot read the selected source: {bytes_read=} exceeds {member_budget_bytes=}."
+                    t"Cannot read the selected source: decoded content exceeds the member limit; {bytes_read=}, {member_budget_bytes=}."
                 )
 
             if (scope_bytes is not None) and (bytes_read > scope_bytes):
@@ -367,9 +367,12 @@ class SnapshotAccess:
         matching_member_count = len(matching_members)
 
         if matching_member_count != 1:
-            raise InputReadError(
-                t"Cannot select {zip_member_name=} because {matching_member_count=}."
-            )
+            if matching_member_count == 0:
+                message = t"Cannot select ZIP content: the exact member name is missing; {zip_member_name=}, {matching_member_count=}."
+            else:
+                message = t"Cannot select ZIP content: the member name is repeated; {zip_member_name=}, {matching_member_count=}."
+
+            raise InputReadError(message)
 
         member_info = matching_members[0]
         mode = member_info.external_attr >> 16
@@ -385,7 +388,7 @@ class SnapshotAccess:
             member_budget_bytes = self.max_member_bytes
 
             raise InputReadError(
-                t"Cannot read the selected ZIP member: {declared_member_bytes=} exceeds {member_budget_bytes=}."
+                t"Cannot read the selected ZIP member: declared content exceeds the member limit; {declared_member_bytes=}, {member_budget_bytes=}."
             )
 
         return member_info

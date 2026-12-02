@@ -220,10 +220,11 @@ class SourceAccessTests(unittest.TestCase):
                     with self.assertRaises(InputReadError) as rejection:
                         access.read(SourceRef("upload:chosen", zip_member_name))
 
-                    expected_message = f"Cannot select {zip_member_name=} because {matching_member_count=}."
-
-                    self.assertIn(expected_message,
-                                  render(rejection.exception, allowed=frozenset({Sensitivity.INPUT})))
+                    reason = "missing" if matching_member_count == 0 else "repeated"
+                    self.assertIn(reason, str(rejection.exception))
+                    private = render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
+                    self.assertIn(f"{zip_member_name=}", private)
+                    self.assertIn(f"{matching_member_count=}", private)
                     self.assertNotIn(zip_member_name, str(rejection.exception))
 
             self.assertEqual(
@@ -434,7 +435,11 @@ class SourceAccessTests(unittest.TestCase):
 
                 if member == "large":
                     message = render(caught.exception, allowed=frozenset({Sensitivity.INPUT}))
+                    public = str(caught.exception)
 
+                    self.assertIn("member limit", public)
+                    self.assertNotIn("declared_member_bytes=20", public)
+                    self.assertNotIn("member_budget_bytes=10", public)
                     self.assertIn("declared_member_bytes=20", message)
                     self.assertIn("member_budget_bytes=10", message)
 
