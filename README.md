@@ -14,15 +14,18 @@ It does not install NumPy, nmrglue or RDKit.
 `make help` lists commands. Container lanes require explicit
 `DOCKER_CONTEXT=<local rootless context>` and `WHEELHOUSE=<directory>` selections;
 omitting either opens a terminal menu or prompt. Unattended runs must supply them.
-The wheel pool must contain the tool and wheels pinned in `builds/package/`.
+The wheel pool must contain the declared Tool and selected environment wheels.
+`compose/images.yaml` references the scientific and lightweight contract
+environments, each with one complete lock under `builds/package/`. Use the shared
+`packages/lock` and `packages/acquire` lanes for each `PROFILE` after changing its
+intent; ordinary package qualification stays offline.
 The engine must already contain its pinned Python 3.14 image. Build and test lanes
 operate offline with read-only inputs and disposable container storage.
 
 ```sh
-make test DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
-mkdir -m 700 /path/to/new-candidate
-make package/build DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse \
-  OUTPUT=/path/to/new-candidate
+make test/package DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
+make test/operator DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
+make package/build DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
 ```
 
 Build outputs contain the wheel, source archive, metadata, qualification lock,
@@ -30,7 +33,8 @@ source revision, checksums and qualification log. The exact wheel and its source
 rebuild run the scientific suite in the pinned Python 3.14 environment.
 A separate environment containing only mandatory dependencies checks
 that interpreter contracts import without the scientific dependencies.
-Temporary containers and scratch directories are retired by the owning command.
+The issued shared operation owns container retirement, private logs and terminal
+publication. Source captures and qualification artifacts remain in its dated run.
 Candidate output is retained, including the log when qualification fails.
 Development candidates record the base Git revision and whether the checkout
 was dirty; the source archive and artifact hashes identify the qualified bytes.
@@ -45,12 +49,13 @@ and use a clean checkout with the intended GitHub `origin` configured.
 make publish/prepare TAG=vX.Y.Z \
   DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
 # Review the candidate and its qualification log before explicitly publishing:
-make publish/release TAG=vX.Y.Z ARTIFACTS=tmp/release/vX.Y.Z
+make publish/release TAG=vX.Y.Z ARTIFACTS=/path/to/reviewed-run/outputs \
+  DOCKER_CONTEXT=science
 ```
 
-Preparation creates `tmp/release/<tag>/` automatically and builds a Git snapshot.
-The candidate and qualification log remain there for review. An existing nonempty
-directory is preserved; `OUTPUT=/path/to/empty-directory` selects another destination.
+Preparation captures the committed checkout in a dated shared operation under
+`tmp/`. Its `outputs/` directory holds the candidate and qualification log for
+review. Use the completed record path printed by the command when publishing.
 Publication checks its source revision,
 notes, complete artifact inventory and qualification hashes, creates a draft,
 downloads and compares every uploaded asset, then publishes. Existing releases

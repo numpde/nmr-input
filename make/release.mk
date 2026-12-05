@@ -1,6 +1,6 @@
 .PHONY: publish/prepare publish/release
-publish/prepare: ## Qualify a clean committed release into tmp/release/<tag>/; prompts for TAG if omitted.
-	@cd "$(REPOSITORY_ROOT)" && python3 -B -m infrastructure.release prepare
+publish/prepare: contracts/environment ## Qualify a clean committed TAG into a dated retained artifact run.
+	@$(provider_inputs); pool=$$(choose WHEELHOUSE); tag=$$(choose TAG); exec bash "$(REPOSITORY_ROOT)/make/release.sh" prepare "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$pool" "$$tag"
 
-publish/release: ## Publish previously qualified ARTIFACTS through a verified GitHub draft.
-	@cd "$(REPOSITORY_ROOT)" && python3 -B -m infrastructure.release publish
+publish/release: ## Publish reviewed ARTIFACTS through a verified immutable GitHub draft.
+	@$(provider_inputs); tag=$$(choose TAG); artifacts=$$(choose ARTIFACTS); export REPRO_TAG="$$tag"; exec bash "$(REPOSITORY_ROOT)/make/release.sh" publish "$$NMR_SELECTED_DOCKER_ENDPOINT" '' "$$artifacts"

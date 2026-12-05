@@ -1,318 +1,376 @@
-"""Prepare immutable release candidates, then publish their verified bytes as a draft."""
+"""Admit nmr-input release artifacts; the shared shell owner runs all commands."""
 
 import hashlib
 import html
 import json
-import os
 from pathlib import Path
 import re
-import shlex
 import shutil
-import subprocess
 import sys
 import tarfile
-import tempfile
 import tomllib
 import zipfile
 
-from infrastructure.container import ROOT, command, docker_endpoint, run_package
-from infrastructure.operator import InputError, choose, explicit
+from acquisition_tool.context import open_regular_file
+from tools.image_build import copy_input
 
 
-def digest(path):
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+def digest(release_artifact: Path) -> str:
+    with open_regular_file(release_artifact) as artifact_stream:
+        return hashlib.file_digest(artifact_stream, 'sha256').hexdigest()
 
 
-def git(*arguments):
-    return command(['git', '-C', str(ROOT), *arguments]).stdout.strip()
+def release_repository(push_urls: str) -> str:
+    repository_match = re.fullmatch(
+        r'(?:https://github.com/|git@github.com:)([A-Za-z0-9_.-]+/nmr-input)(?:\.git)?',
+        push_urls.strip()
+    )
+
+    if repository_match is None:
+        raise ValueError('The origin push URL must identify one GitHub nmr-input repository.')
+
+    return repository_match[1]
 
 
-def clean_revision():
-    if git('status', '--porcelain'):
-        raise InputError('Release preparation requires committed changes and a clean checkout.')
+def listing_bytes(*, qualified_wheel: Path, package_version: str, repository_slug: str, wheel_metadata: bytes) -> bytes:
+    release_url = f'https://github.com/{repository_slug}/releases/download/v{package_version}/{qualified_wheel.name}'
 
-    return git('rev-parse', 'HEAD')
-
-
-def empty_output(tag=None):
-    automatic = (tag is not None) and (explicit('OUTPUT') is None)
-    selected = ROOT / 'tmp/release' / tag if automatic else Path(choose('OUTPUT')).expanduser().absolute()
-
-    if automatic:
-        if selected != selected.resolve():
-            raise InputError('Release output must be a canonical directory without symlinks.')
-
-        selected.mkdir(mode=0o700, parents=True, exist_ok=True)
-
-    output = selected.resolve(strict=True)
-
-    if (selected != output) or (output.stat().st_uid != os.getuid()):
-        raise InputError('OUTPUT must be a canonical directory owned by the caller, without symlinks.')
-
-    if not output.is_dir() or any(output.iterdir()):
-        raise InputError(f'OUTPUT={output} must be an existing empty directory; previous runs are preserved.')
-
-    return output
+    return (
+        f'<!doctype html>\n'
+        f'<a href="{html.escape(release_url)}#sha256={digest(qualified_wheel)}" '
+        f'data-core-metadata="sha256={hashlib.sha256(wheel_metadata).hexdigest()}">{qualified_wheel.name}</a>\n'
+    ).encode()
 
 
-def tag_for(version):
-    guidance = None
+def validate_intent(*, package_source: Path, release_tag: str) -> tuple[str, bytes | None]:
+    package_version = tomllib.loads((package_source / 'pyproject.toml').read_text())['project']['version']
 
-    if explicit('TAG') is None:
-        tags = git('tag', '--list', '--sort=-version:refname').splitlines()
-        last = next((tag for tag in tags if re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag)), None)
-        guidance = f'Last release tag (local): {last or "none"}'
+    if (
+        (release_tag) and
+        (
+            (release_tag != f'v{package_version}') or
+            (re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', release_tag) is None)
+        )
+    ):
+        raise ValueError(f'TAG must match the package version: v{package_version}.')
 
-    tag = choose('TAG', choices=[('v' + version, 'New release (pyproject.toml)')], guidance=guidance)
+    release_notes = None
 
-    if not re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag) or (tag != ('v' + version)):
-        raise InputError(f'TAG must match the package version: v{version}.')
+    if release_tag:
+        authored_notes = list((package_source / 'notes').glob(f'[0-9][0-9][0-9]_release_{release_tag}.md'))
 
-    return tag
+        if len(authored_notes) != 1:
+            raise ValueError(f'Commit one authored notes/NNN_release_{release_tag}.md before preparing this release.')
 
+        release_notes = authored_notes[0].read_bytes()
 
-def repository():
-    url = git('remote', 'get-url', '--push', '--all', 'origin')
-    match = re.fullmatch(r'(?:https://github.com/|git@github.com:)([A-Za-z0-9_.-]+/nmr-input)(?:\.git)?', url)
-
-    if not match:
-        raise InputError('The origin push URL must identify a GitHub nmr-input repository.')
-
-    return match[1]
-
-
-def listing_bytes(wheel, version, repo, metadata):
-    url = f'https://github.com/{repo}/releases/download/v{version}/{wheel.name}'
-
-    return (f'<!doctype html>\n<a href="{html.escape(url)}#sha256={digest(wheel)}" '
-            f'data-core-metadata="sha256={hashlib.sha256(metadata).hexdigest()}">{wheel.name}</a>\n').encode()
+    return (package_version, release_notes)
 
 
-def check_derived(artifacts, version, repo):
-    wheel = artifacts / f'nmr_input-{version}-py3-none-any.whl'
+def prepare(
+    *,
+    package_source: Path,
+    release_outputs: Path,
+    source_revision: str,
+    release_tag: str,
+    repository_slug: str,
+    source_dirty: bool,
+    contracts_image: str,
+) -> None:
+    (package_version, release_notes) = validate_intent(package_source=package_source, release_tag=release_tag)
 
-    with zipfile.ZipFile(wheel) as archive:
-        metadata = archive.read(f'nmr_input-{version}.dist-info/METADATA')
-
-    expected = {
-        wheel.name + '.metadata': metadata,
-        f'nmr_input-{version}-simple.html': listing_bytes(wheel, version, repo, metadata),
-        'qualification.lock': (ROOT / 'builds/package/wheelhouse.lock').read_bytes(),
+    release_request = {
+        'version': package_version,
+        'source_revision': source_revision,
+        'release': bool(release_tag),
+        'repository': repository_slug,
+        'source_dirty': source_dirty,
+        'contracts_image': contracts_image,
+        'runtime': (package_source / 'compose/images.yaml').read_text(),
     }
 
-    for (name, contents) in expected.items():
-        if (artifacts / name).read_bytes() != contents:
-            raise InputError(f'{name} differs from the qualified wheel or committed build inputs.')
+    if release_notes is not None:
+        (release_outputs / 'release-notes.md').write_bytes(release_notes)
+
+    (release_outputs / 'request.json').write_text(json.dumps(release_request, indent=2) + '\n')
 
 
-def build(*, release=False):
-    version = tomllib.loads((ROOT / 'pyproject.toml').read_text())['project']['version']
-    revision = clean_revision() if release else git('rev-parse', 'HEAD')
-    tag = tag_for(version) if release else None
-    repo = repository() if release else None
-    note = None
+def extract_artifacts(*, release_outputs: Path, artifact_bundle: Path) -> None:
+    release_request = json.loads((release_outputs / 'request.json').read_text())
+    package_version = release_request['version']
+    qualified_artifacts = release_outputs / 'artifacts'
 
-    if release:
-        notes = list((ROOT / 'notes').glob(f'[0-9][0-9][0-9]_release_{tag}.md'))
+    qualified_artifacts.mkdir()
+    expected_artifact_names = {f'nmr_input-{package_version}-py3-none-any.whl', f'nmr_input-{package_version}.tar.gz'}
 
-        if len(notes) != 1:
-            raise InputError(f'Commit one authored notes/NNN_release_{tag}.md before preparing this release.')
+    with tarfile.open(artifact_bundle) as artifact_archive:
+        archive_members = artifact_archive.getmembers()
 
-        note = notes[0].read_bytes()
-
-    output = empty_output(tag)
-
-    print(f'Preparing artifacts in {output}', flush=True)
-    endpoint = docker_endpoint()
-    pool = Path(choose('WHEELHOUSE')).expanduser().resolve(strict=True)
-    scratch_root = ROOT / 'tmp'
-
-    scratch_root.mkdir(parents=True, exist_ok=True)
-
-    with tempfile.TemporaryDirectory(prefix='build-run-', dir=scratch_root) as temporary:
-        temporary = Path(temporary)
-        source = ROOT
-
-        if release:
-            snapshot = temporary / 'source.tar'
-
-            command(['git', '-C', str(ROOT), 'archive', '--format=tar', f'--output={snapshot}', revision])
-            source = temporary / 'source'
-
-            source.mkdir()
-
-            with tarfile.open(snapshot) as archive:
-                archive.extractall(source, filter='data')
-
-        bundle = temporary / 'artifacts.tar'
-
-        with bundle.open('wb') as stream, (output / 'qualification.log').open('wb') as log:
-            status = run_package('build', source=source, archive=stream, log=log, endpoint=endpoint, pool=pool)
-
-        if status:
-            raise InputError(f'Package qualification failed (exit {status}); see {output / "qualification.log"}.')
-
-        artifacts = output / 'artifacts'
-
-        artifacts.mkdir()
-
-        with tarfile.open(bundle) as archive:
-            expected = {f'nmr_input-{version}-py3-none-any.whl', f'nmr_input-{version}.tar.gz'}
-            members = archive.getmembers()
-
-            if ({item.name for item in members} != expected) or (len(members) != 2) or not all(item.isfile() for item in members):
-                raise InputError('Build returned an unexpected artifact set; qualification log retained.')
-
-            archive.extractall(artifacts, filter='data')
-
-        wheel = artifacts / f'nmr_input-{version}-py3-none-any.whl'
-
-        with zipfile.ZipFile(wheel) as archive:
-            metadata = archive.read(f'nmr_input-{version}.dist-info/METADATA')
-
-        (artifacts / (wheel.name + '.metadata')).write_bytes(metadata)
-        shutil.copyfile(ROOT / 'builds/package/wheelhouse.lock', artifacts / 'qualification.lock')
-
-        record = {'version': version, 'source_revision': revision, 'release': release,
-                  'source_dirty': bool(git('status', '--porcelain')),
-                  'runtime': tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text())}
-
-        if release:
-            record['repository'] = repo
-
-            (artifacts / f'nmr_input-{version}-simple.html').write_bytes(listing_bytes(wheel, version, repo, metadata))
-            (output / 'release-notes.md').write_bytes(note)
-
-            if clean_revision() != revision:
-                raise InputError('Source changed during preparation; prepare again from a clean checkout.')
-
-        (artifacts / 'release.json').write_text(json.dumps(record, indent=2) + '\n')
-        hashes = {str(path.relative_to(output)): digest(path) for path in sorted(output.rglob('*')) if path.is_file()}
-
-        (output / 'sha256.json').write_text(json.dumps(hashes, indent=2) + '\n')
-
-    print(f'Qualified artifacts: {output}')
-
-    if release:
-        print('After reviewing the candidate, publish with:\n  ' + shlex.join([
-            'make', 'publish/release', f'TAG={tag}', f'ARTIFACTS={output}']))
-
-
-def publish():
-    prepared = Path(choose('ARTIFACTS')).expanduser().resolve(strict=True)
-    revision = clean_revision()
-    version = tomllib.loads((ROOT / 'pyproject.toml').read_text())['project']['version']
-    tag = tag_for(version)
-    repo = repository()
-
-    # Snapshot reviewed files so subsequent uploads cannot observe edits to the candidate.
-    with tempfile.TemporaryDirectory(prefix='nmr-input-publish-') as directory:
-        snapshot = Path(directory)
-        hashes = json.loads((prepared / 'sha256.json').read_text())
-
-        names = {f'nmr_input-{version}-py3-none-any.whl', f'nmr_input-{version}.tar.gz',
-                 f'nmr_input-{version}-py3-none-any.whl.metadata',
-                 f'nmr_input-{version}-simple.html', 'qualification.lock', 'release.json'}
-
-        expected_paths = {('artifacts/' + name) for name in names} | {'qualification.log', 'release-notes.md'}
-
-        if set(hashes) != expected_paths:
-            raise InputError('Prepared release has an incomplete or unexpected file inventory.')
-
-        for (name, expected) in hashes.items():
-            relative = Path(name)
-
-            if relative.is_absolute() or ('..' in relative.parts):
-                raise InputError(f'Invalid prepared artifact path: {name!r}.')
-
-            source = prepared / relative
-
-            if source.is_symlink() or not source.is_file():
-                raise InputError(f'Prepared artifact is missing or is not a regular file: {source}.')
-
-            target = snapshot / relative
-
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
-
-            if digest(target) != expected:
-                raise InputError(f'Prepared artifact changed: {name}; prepare a new candidate.')
-
-        receipts = {name: checksum for (checksum, name) in re.findall(
-            r'^QUALIFIED_SHA256 ([0-9a-f]{64}) (\S+)$',
-            (snapshot / 'qualification.log').read_text(), re.MULTILINE)}
-
-        for name in (f'nmr_input-{version}-py3-none-any.whl', f'nmr_input-{version}.tar.gz'):
-            if receipts.get(name) != digest(snapshot / 'artifacts' / name):
-                raise InputError(f'{name} differs from the bytes recorded during qualification.')
-
-        record = json.loads((snapshot / 'artifacts/release.json').read_text())
-
-        if (record.get('source_revision'), record.get('release'), record.get('version'), record.get('repository')) != (revision, True, version, repo):
-            raise InputError('Candidate does not describe a qualified release of the current commit and repository.')
-
-        if record.get('runtime') != tomllib.loads((ROOT / 'builds/package/runtime.toml').read_text()):
-            raise InputError('Candidate runtime differs from the committed build environment.')
-
-        check_derived(snapshot / 'artifacts', version, repo)
-        (notes,) = (ROOT / 'notes').glob(f'[0-9][0-9][0-9]_release_{tag}.md')
-
-        if notes.read_bytes() != (snapshot / 'release-notes.md').read_bytes():
-            raise InputError('Prepared release notes differ from the committed authored note.')
-
-        # Listing releases propagates authentication/network failures instead of treating them as absence.
-        pages = json.loads(command(['gh', 'api', '--paginate', '--slurp', f'repos/{repo}/releases']).stdout)
-
-        existing = [item for page in pages for item in page]
-
-        if any((item['tag_name'] == tag) for item in existing):
-            raise InputError(f'{repo} already has release {tag}; existing assets are never replaced.')
-
-        if clean_revision() != revision:
-            raise InputError('Source changed before publication.')
-
-        remote = f'https://github.com/{repo}.git'
-
-        if command(['git', '-C', str(ROOT), 'ls-remote', '--tags', remote, f'refs/tags/{tag}']).stdout.strip():
-            raise InputError(f'Remote tag {tag} already exists; inspect it before publishing.')
-
-        command(['git', '-C', str(ROOT), 'push', 'origin', f'{revision}:refs/tags/{tag}'], timeout=120)
-        assets = sorted((snapshot / 'artifacts').iterdir()) + [snapshot / 'qualification.log']
-
-        command(['gh', 'release', 'create', tag, '--repo', repo, '--verify-tag', '--draft',
-                 '--title', f'nmr-input {version}', '--notes-file', str(snapshot / 'release-notes.md'),
-                 *map(str, assets)], timeout=120)
-
-        downloaded = snapshot / 'downloaded'
-
-        command(['gh', 'release', 'download', tag, '--repo', repo, '--dir', str(downloaded)], timeout=120)
-
-        if ({path.name for path in downloaded.iterdir()} != {path.name for path in assets}) or any(
-            (digest(downloaded / path.name) != digest(path)) for path in assets
+        if (
+            ({
+                artifact_member.name
+                for artifact_member in archive_members
+            } != expected_artifact_names) or
+            (len(archive_members) != 2) or
+            not all(
+                artifact_member.isfile()
+                for artifact_member in archive_members
+            )
         ):
-            raise InputError('Uploaded draft differs from the qualified files; the draft is retained for inspection.')
+            raise ValueError('Build returned an unexpected artifact set; qualification log retained.')
 
-        command(['gh', 'release', 'edit', tag, '--repo', repo, '--draft=false'], timeout=120)
-        listing = ROOT / 'simple/nmr-input.html'
+        artifact_archive.extractall(qualified_artifacts, filter='data')
 
-        listing.parent.mkdir(exist_ok=True)
-        shutil.copyfile(snapshot / f'artifacts/nmr_input-{version}-simple.html', listing)
-        print(f'Published {repo} {tag}. Commit the generated simple/nmr-input.html listing.')
+
+def qualify(*, package_source: Path, release_outputs: Path, qualification_log: Path) -> None:
+    release_request = json.loads((release_outputs / 'request.json').read_text())
+    package_version = release_request['version']
+    qualified_artifacts = release_outputs / 'artifacts'
+
+    shutil.copyfile(qualification_log, release_outputs / 'qualification.log')
+    qualified_wheel = qualified_artifacts / f'nmr_input-{package_version}-py3-none-any.whl'
+
+    with zipfile.ZipFile(qualified_wheel) as wheel_archive:
+        wheel_metadata = wheel_archive.read(f'nmr_input-{package_version}.dist-info/METADATA')
+
+    (qualified_artifacts / (qualified_wheel.name + '.metadata')).write_bytes(wheel_metadata)
+    shutil.copyfile(package_source / 'builds/package/wheelhouse.lock', qualified_artifacts / 'qualification.lock')
+    shutil.copyfile(package_source / 'builds/package/contracts-wheelhouse.lock', qualified_artifacts / 'contracts.lock')
+
+    if release_request['release']:
+        (qualified_artifacts / f'nmr_input-{package_version}-simple.html').write_bytes(
+            listing_bytes(
+                qualified_wheel=qualified_wheel,
+                package_version=package_version,
+                repository_slug=release_request['repository'],
+                wheel_metadata=wheel_metadata,
+            )
+        )
+
+    (qualified_artifacts / 'release.json').write_text(json.dumps(release_request, indent=2) + '\n')
+
+    artifact_inventory = {
+        str(release_artifact.relative_to(release_outputs)): digest(release_artifact)
+        for release_artifact in sorted(release_outputs.rglob('*'))
+        if release_artifact.is_file() and (release_artifact.name != 'request.json')
+    }
+
+    (release_outputs / 'sha256.json').write_text(json.dumps(artifact_inventory, indent=2) + '\n')
+
+
+def admit_candidate(
+    *,
+    package_source: Path,
+    prepared_outputs: Path,
+    captured_candidate: Path,
+    source_revision: str,
+    release_tag: str,
+    repository_slug: str,
+) -> None:
+    package_version = tomllib.loads((package_source / 'pyproject.toml').read_text())['project']['version']
+
+    if release_tag != f'v{package_version}':
+        raise ValueError(f'TAG must match the package version: v{package_version}.')
+
+    artifact_inventory = json.loads((prepared_outputs / 'sha256.json').read_text())
+
+    expected_asset_names = {
+        f'nmr_input-{package_version}-py3-none-any.whl',
+        f'nmr_input-{package_version}.tar.gz',
+        f'nmr_input-{package_version}-py3-none-any.whl.metadata',
+        f'nmr_input-{package_version}-simple.html',
+        'qualification.lock',
+        'contracts.lock',
+        'release.json',
+    }
+
+    if set(artifact_inventory) != (
+        {
+            f'artifacts/{artifact_name}'
+            for artifact_name in expected_asset_names
+        }
+        | {'qualification.log', 'release-notes.md'}
+    ):
+        raise ValueError('Prepared release has an incomplete or unexpected file inventory.')
+
+    for (relative_name, expected_digest) in artifact_inventory.items():
+        admitted_artifact = prepared_outputs / relative_name
+        captured_artifact = captured_candidate / relative_name
+
+        copy_input(input_path=admitted_artifact, captured_path=captured_artifact)
+
+        if digest(captured_artifact) != expected_digest:
+            raise ValueError(f'Prepared artifact changed: {relative_name}; prepare a new candidate.')
+
+    qualification_receipts = {
+        artifact_name: artifact_checksum
+        for (artifact_checksum, artifact_name) in re.findall(
+            r'^QUALIFIED_SHA256 ([0-9a-f]{64}) (\S+)$',
+            (captured_candidate / 'qualification.log').read_text(),
+            re.MULTILINE,
+        )
+    }
+
+    for artifact_name in (f'nmr_input-{package_version}-py3-none-any.whl', f'nmr_input-{package_version}.tar.gz'):
+        if qualification_receipts.get(artifact_name) != digest(captured_candidate / 'artifacts' / artifact_name):
+            raise ValueError(f'{artifact_name} differs from the bytes recorded during qualification.')
+
+    release_request = json.loads((captured_candidate / 'artifacts/release.json').read_text())
+
+    if (
+        release_request.get('source_revision'),
+        release_request.get('release'),
+        release_request.get('version'),
+        release_request.get('repository'),
+    ) != (
+        source_revision,
+        True,
+        package_version,
+        repository_slug,
+    ):
+        raise ValueError('Candidate does not describe a qualified release of the current commit and repository.')
+
+    if release_request.get('runtime') != (package_source / 'compose/images.yaml').read_text():
+        raise ValueError('Candidate environment differs from the committed declaration.')
+
+    if (captured_candidate / 'artifacts/qualification.lock').read_bytes() != (
+        package_source / 'builds/package/wheelhouse.lock'
+    ).read_bytes():
+        raise ValueError('Candidate environment lock differs from the committed selection.')
+
+    if (captured_candidate / 'artifacts/contracts.lock').read_bytes() != (
+        package_source / 'builds/package/contracts-wheelhouse.lock'
+    ).read_bytes():
+        raise ValueError('Candidate lightweight contract lock differs from the committed selection.')
+
+    qualified_wheel = captured_candidate / 'artifacts' / f'nmr_input-{package_version}-py3-none-any.whl'
+
+    with zipfile.ZipFile(qualified_wheel) as wheel_archive:
+        wheel_metadata = wheel_archive.read(f'nmr_input-{package_version}.dist-info/METADATA')
+
+    if (
+        ((captured_candidate / 'artifacts' / (qualified_wheel.name + '.metadata')).read_bytes() != wheel_metadata) or
+        (
+            (captured_candidate / 'artifacts' / f'nmr_input-{package_version}-simple.html').read_bytes()
+            != listing_bytes(
+                qualified_wheel=qualified_wheel,
+                package_version=package_version,
+                repository_slug=repository_slug,
+                wheel_metadata=wheel_metadata,
+            )
+        )
+    ):
+        raise ValueError('Release index differs from the qualified wheel metadata.')
+
+    authored_notes = list((package_source / 'notes').glob(f'[0-9][0-9][0-9]_release_{release_tag}.md'))
+
+    if (
+        (len(authored_notes) != 1) or
+        (
+            authored_notes[0].read_bytes() != (captured_candidate / 'release-notes.md').read_bytes()
+        )
+    ):
+        raise ValueError('Prepared release notes differ from the committed authored note.')
+
+
+def admit_remote(*, release_inventory: Path, remote_tags: Path, release_tag: str) -> None:
+    release_pages = json.loads(release_inventory.read_text())
+
+    if any(
+        (published_release['tag_name'] == release_tag)
+        for release_page in release_pages
+        for published_release in release_page
+    ):
+        raise ValueError(f'Release {release_tag} already exists; existing assets are never replaced.')
+
+    if remote_tags.read_text().strip():
+        raise ValueError(f'Remote tag {release_tag} already exists; inspect it before publishing.')
+
+
+def verify_download(captured_candidate: Path) -> None:
+    upload_assets = list((captured_candidate / 'artifacts').iterdir()) + [captured_candidate / 'qualification.log']
+    downloaded_assets = captured_candidate / 'downloaded'
+
+    if (
+        (
+            {
+                release_artifact.name
+                for release_artifact in downloaded_assets.iterdir()
+            }
+            != {
+                release_artifact.name
+                for release_artifact in upload_assets
+            }
+        ) or
+        any(
+            (digest(downloaded_assets / release_artifact.name) != digest(release_artifact))
+            for release_artifact in upload_assets
+        )
+    ):
+        raise ValueError('Uploaded draft differs from the qualified files; the draft is retained for inspection.')
+
+
+def main(phase_arguments: list[str]) -> None:
+    match phase_arguments:
+        case ['intent', package_source, release_tag]:
+            validate_intent(package_source=Path(package_source), release_tag=release_tag)
+        case ['repository', push_urls]:
+            print(release_repository(Path(push_urls).read_text()))
+        case [
+            'prepare',
+            package_source,
+            release_outputs,
+            source_revision,
+            release_tag,
+            repository_slug,
+            source_status,
+            contracts_image,
+        ]:
+            prepare(
+                package_source=Path(package_source),
+                release_outputs=Path(release_outputs),
+                source_revision=source_revision,
+                release_tag=release_tag,
+                repository_slug=repository_slug,
+                source_dirty=bool(Path(source_status).read_bytes()),
+                contracts_image=contracts_image,
+            )
+        case ['extract', release_outputs, artifact_bundle]:
+            extract_artifacts(release_outputs=Path(release_outputs), artifact_bundle=Path(artifact_bundle))
+        case ['qualify', package_source, release_outputs, qualification_log]:
+            qualify(
+                package_source=Path(package_source),
+                release_outputs=Path(release_outputs),
+                qualification_log=Path(qualification_log),
+            )
+        case [
+            'admit',
+            package_source,
+            prepared_outputs,
+            captured_candidate,
+            source_revision,
+            release_tag,
+            repository_slug,
+        ]:
+            admit_candidate(
+                package_source=Path(package_source),
+                prepared_outputs=Path(prepared_outputs),
+                captured_candidate=Path(captured_candidate),
+                source_revision=source_revision,
+                release_tag=release_tag,
+                repository_slug=repository_slug,
+            )
+        case ['remote', release_inventory, remote_tags, release_tag]:
+            admit_remote(
+                release_inventory=Path(release_inventory),
+                remote_tags=Path(remote_tags),
+                release_tag=release_tag
+            )
+        case ['download', captured_candidate]:
+            verify_download(Path(captured_candidate))
+        case _:
+            raise ValueError('Choose one complete nmr-input release admission phase.')
 
 
 if __name__ == '__main__':
-    try:
-        action = sys.argv[1]
-
-        if action == 'publish':
-            publish()
-        else:
-            build(release=action == 'prepare')
-    except (InputError, OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f'Cannot {sys.argv[1]} package: {error}', file=sys.stderr)
-
-        if isinstance(error, subprocess.CalledProcessError) and error.stderr:
-            print(error.stderr.rstrip(), file=sys.stderr)
-
-        raise SystemExit(2)
+    main(sys.argv[1:])

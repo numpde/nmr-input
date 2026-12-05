@@ -1,149 +1,154 @@
-"""Keep publication tied to qualified bytes and leave failed drafts unpublished."""
+"""Release policy binds public artifacts to installed qualification evidence."""
 
-import zipfile
 import json
-import os
 from pathlib import Path
 import tempfile
-import subprocess
-from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+import zipfile
 
 from infrastructure import release
 
 
 class PublicationTests(unittest.TestCase):
-    def candidate(self, root):
-        subprocess.run(['git', 'init', '--quiet', str(root)], check=True)
+    def prepared_candidate(self, checkout: Path) -> Path:
+        (checkout / 'pyproject.toml').write_text('[project]\n'
+            'version="0.1.0"\n')
 
-        subprocess.run(['git', '-C', str(root), 'remote', 'add', 'origin',
-                        'https://github.com/owner/nmr-input.git'], check=True)
+        (checkout / 'compose').mkdir()
+        (checkout / 'compose/images.yaml').write_text('services: {}\n')
+        (checkout / 'notes').mkdir()
+        (checkout / 'notes/001_release_v0.1.0.md').write_text('Initial release.\n')
+        (checkout / 'builds/package').mkdir(parents=True)
+        (checkout / 'builds/package/wheelhouse.lock').write_bytes(b'complete environment')
+        (checkout / 'builds/package/contracts-wheelhouse.lock').write_bytes(b'complete light environment')
+        prepared_candidate = checkout / 'candidate'
+        candidate_assets = prepared_candidate / 'artifacts'
 
-        (root / 'pyproject.toml').write_text('[project]\nversion = "0.1.0"\n')
-        (root / 'notes').mkdir()
-        (root / 'notes/001_release_v0.1.0.md').write_text('Initial release.\n')
-        candidate = root / 'candidate'
-        assets = candidate / 'artifacts'
+        candidate_assets.mkdir(parents=True)
+        wheel = candidate_assets / 'nmr_input-0.1.0-py3-none-any.whl'
 
-        assets.mkdir(parents=True)
+        with zipfile.ZipFile(wheel, 'w') as wheel_archive:
+            wheel_archive.writestr('nmr_input-0.1.0.dist-info/METADATA', b'Name: nmr-input')
 
-        names = ['nmr_input-0.1.0-py3-none-any.whl', 'nmr_input-0.1.0.tar.gz',
-                 'nmr_input-0.1.0-py3-none-any.whl.metadata', 'nmr_input-0.1.0-simple.html',
-                 'qualification.lock']
+        sdist = candidate_assets / 'nmr_input-0.1.0.tar.gz'
 
-        for name in names:
-            (assets / name).write_bytes(name.encode())
+        sdist.write_bytes(b'qualified source archive')
+        wheel_metadata = b'Name: nmr-input'
 
-        wheel = assets / names[0]
+        (candidate_assets / (wheel.name + '.metadata')).write_bytes(wheel_metadata)
 
-        with zipfile.ZipFile(wheel, 'w') as archive:
-            archive.writestr('nmr_input-0.1.0.dist-info/METADATA', b'Name: nmr-input')
+        (candidate_assets / 'nmr_input-0.1.0-simple.html').write_bytes(
+            release.listing_bytes(
+                qualified_wheel=wheel,
+                package_version='0.1.0',
+                repository_slug='owner/nmr-input',
+                wheel_metadata=wheel_metadata,
+            )
+        )
 
-        (assets / names[2]).write_bytes(b'Name: nmr-input')
-        (assets / names[3]).write_bytes(release.listing_bytes(wheel, '0.1.0', 'owner/nmr-input', b'Name: nmr-input'))
-        (root / 'builds/package').mkdir(parents=True)
-        (root / 'builds/package/wheelhouse.lock').write_bytes((assets / 'qualification.lock').read_bytes())
-        (root / 'builds/package/runtime.toml').write_text('image="pinned"\n')
-        (assets / 'release.json').write_text(json.dumps({'version': '0.1.0', 'release': True,
-                'source_revision': 'a' * 40, 'repository': 'owner/nmr-input', 'runtime': {'image': 'pinned'}}))
+        (candidate_assets / 'qualification.lock').write_bytes(b'complete environment')
+        (candidate_assets / 'contracts.lock').write_bytes(b'complete light environment')
 
-        (candidate / 'release-notes.md').write_text('Initial release.\n')
+        (candidate_assets / 'release.json').write_text(
+            json.dumps(
+                {
+                    'version': '0.1.0',
+                    'release': True,
+                    'source_revision': 'a' * 40,
+                    'repository': 'owner/nmr-input',
+                    'runtime': 'services: {}\n',
+                }
+            )
+        )
 
-        (candidate / 'qualification.log').write_text(''.join(
-            f'QUALIFIED_SHA256 {release.digest(assets / name)} {name}\n' for name in names[:2]))
+        (prepared_candidate / 'release-notes.md').write_text('Initial release.\n')
 
-        (candidate / 'sha256.json').write_text(json.dumps({
-            str(path.relative_to(candidate)): release.digest(path)
-            for path in candidate.rglob('*') if path.is_file()}))
+        (prepared_candidate / 'qualification.log').write_text(
+            ''.join(
+                f'QUALIFIED_SHA256 {release.digest(qualified_artifact)} {qualified_artifact.name}\n'
+                for qualified_artifact in (wheel, sdist)
+            )
+        )
 
-        return candidate
+        (prepared_candidate / 'sha256.json').write_text(
+            json.dumps(
+                {
+                    str(qualified_artifact.relative_to(prepared_candidate)): release.digest(qualified_artifact)
+                    for qualified_artifact in prepared_candidate.rglob('*')
+                    if qualified_artifact.is_file()
+                }
+            )
+        )
 
-    def publish(self, root, candidate, command):
-        real_command = release.command
+        return prepared_candidate
 
-        def dispatch(args, **kwargs):
-            if (args[0] == 'git') and ('get-url' in args):
-                return real_command(args, **kwargs)
+    def admit(self, *, checkout: Path, prepared_candidate: Path) -> None:
+        release.admit_candidate(
+            package_source=checkout,
+            prepared_outputs=prepared_candidate,
+            captured_candidate=checkout / 'captured',
+            source_revision='a' * 40,
+            release_tag='v0.1.0',
+            repository_slug='owner/nmr-input',
+        )
 
-            return command(args, **kwargs)
+    def test_origin_requires_one_nmr_input_push_destination(self) -> None:
+        self.assertEqual('owner/nmr-input', release.release_repository('https://github.com/owner/nmr-input.git\n'))
 
-        with patch.object(release, 'ROOT', root), \
-             patch.dict(os.environ, {'NMR_INPUT_TAG': 'v0.1.0'}), \
-             patch.object(release, 'choose', side_effect=lambda name, **kwargs: str(candidate) if name == 'ARTIFACTS' else 'v0.1.0'), \
-             patch.object(release, 'clean_revision', return_value='a' * 40), \
-             patch.object(release, 'command', side_effect=dispatch):
-            release.publish()
+        with self.assertRaises(ValueError):
+            release.release_repository(
+                'https://github.com/owner/nmr-input.git\n'
+                'https://github.com/other/nmr-input.git\n'
+            )
 
-    def test_origin_cannot_publish_to_multiple_push_destinations(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+    def test_reviewed_candidate_preserves_qualified_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_checkout:
+            checkout = Path(temporary_checkout)
+            prepared_candidate = self.prepared_candidate(checkout)
 
-            self.candidate(root)
+            self.admit(checkout=checkout, prepared_candidate=prepared_candidate)
 
-            for url in ('https://github.com/owner/nmr-input.git',
-                        'https://github.com/other/nmr-input.git'):
-                subprocess.run(['git', '-C', str(root), 'config', '--add',
-                                'remote.origin.pushurl', url], check=True)
+            self.assertEqual(
+                (prepared_candidate / 'artifacts/qualification.lock').read_bytes(),
+                (checkout / 'captured/artifacts/qualification.lock').read_bytes(),
+            )
 
-            with patch.object(release, 'ROOT', root):
-                with self.assertRaises(release.InputError):
-                    release.repository()
+    def test_changed_wheel_cannot_be_requalified_by_editing_inventory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_checkout:
+            checkout = Path(temporary_checkout)
+            prepared_candidate = self.prepared_candidate(checkout)
+            wheel = prepared_candidate / 'artifacts/nmr_input-0.1.0-py3-none-any.whl'
 
-    def test_changed_wheel_cannot_be_requalified_by_editing_the_inventory(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            candidate = self.candidate(root)
-            name = 'artifacts/nmr_input-0.1.0-py3-none-any.whl'
+            wheel.write_bytes(b'changed')
+            artifact_inventory = json.loads((prepared_candidate / 'sha256.json').read_text())
+            artifact_inventory['artifacts/' + wheel.name] = release.digest(wheel)
 
-            (candidate / name).write_bytes(b'changed')
-            inventory = json.loads((candidate / 'sha256.json').read_text())
-            inventory[name] = release.digest(candidate / name)
+            (prepared_candidate / 'sha256.json').write_text(json.dumps(artifact_inventory))
 
-            (candidate / 'sha256.json').write_text(json.dumps(inventory))
+            with self.assertRaisesRegex(ValueError, 'bytes recorded during qualification'):
+                self.admit(checkout=checkout, prepared_candidate=prepared_candidate)
 
-            with self.assertRaisesRegex(release.InputError, 'bytes recorded during qualification'):
-                self.publish(root, candidate, lambda *a, **k: self.fail('No remote call is allowed'))
+    def test_existing_release_is_never_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_checkout:
+            remote_observations = Path(temporary_checkout)
 
-    def test_failed_draft_verification_does_not_publish(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            candidate = self.candidate(root)
-            calls = []
+            (remote_observations / 'releases.json').write_text('[[{"tag_name":"v0.1.0"}]]')
+            (remote_observations / 'tags').write_text('')
 
-            def command(args, **kwargs):
-                calls.append(args)
+            with self.assertRaisesRegex(ValueError, 'never replaced'):
+                release.admit_remote(
+                    release_inventory=remote_observations / 'releases.json',
+                    remote_tags=remote_observations / 'tags',
+                    release_tag='v0.1.0',
+                )
 
-                if args[:2] == ['gh', 'api']:
-                    return SimpleNamespace(stdout='[[]]')
+    def test_failed_draft_readback_cannot_publish(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_checkout:
+            checkout = Path(temporary_checkout)
+            prepared_candidate = self.prepared_candidate(checkout)
 
-                if args[:3] == ['gh', 'release', 'download']:
-                    destination = Path(args[args.index('--dir') + 1])
+            (prepared_candidate / 'downloaded').mkdir()
+            (prepared_candidate / 'downloaded/wrong').write_bytes(b'wrong')
 
-                    destination.mkdir()
-                    (destination / 'unexpected').write_bytes(b'wrong')
-
-                return SimpleNamespace(stdout='')
-
-            with self.assertRaisesRegex(release.InputError, 'draft differs'):
-                self.publish(root, candidate, command)
-
-            self.assertTrue(any((args[:3] == ['gh', 'release', 'create']) for args in calls))
-            self.assertFalse(any((args[:3] == ['gh', 'release', 'edit']) for args in calls))
-            self.assertFalse((root / 'simple').exists())
-
-    def test_existing_release_is_never_replaced(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            candidate = self.candidate(root)
-            calls = []
-
-            def command(args, **kwargs):
-                calls.append(args)
-
-                return SimpleNamespace(stdout='[[{"tag_name": "v0.1.0"}]]')
-
-            with self.assertRaisesRegex(release.InputError, 'never replaced'):
-                self.publish(root, candidate, command)
-
-            self.assertEqual(len(calls), 1)
+            with self.assertRaisesRegex(ValueError, 'draft differs'):
+                release.verify_download(prepared_candidate)

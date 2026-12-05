@@ -1,8 +1,6 @@
-ARG NODE_IMAGE
-FROM ${NODE_IMAGE}
+FROM node-base
 WORKDIR /opt/frontend
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts --omit=dev && npm cache clean --force
-COPY src/spectrum/__tests__/data/4-chlorobenzylamine.jdx ./src/spectrum/__tests__/data/4-chlorobenzylamine.jdx
+# npm owns its lock/integrity checks in the explicit acquisition phase.
+COPY --from=frontend / ./
 USER node
 ENTRYPOINT ["node"]

@@ -1,0 +1,50 @@
+x-package-test: &package-test
+  image: ${TEST_IMAGE:?The shared test owner supplies the exact environment}
+  user: "${TEST_UID:?}:${TEST_GID:?}"
+  network_mode: none
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  cpus: 2
+  mem_limit: 2g
+  memswap_limit: 2g
+  tmpfs: [/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777]
+  working_dir: /work
+  entrypoint: [python]
+  environment:
+    PYTHONDONTWRITEBYTECODE: "1"
+    HOME: /tmp
+    OPENBLAS_NUM_THREADS: "1"
+  volumes:
+    - ${TEST_CHECKOUT:?}/src:/work/src:ro
+    - ${TEST_CHECKOUT:?}/tests:/work/tests:ro
+    - ${TEST_CHECKOUT:?}/pyproject.toml:/work/pyproject.toml:ro
+    - ${TEST_CHECKOUT:?}/README.md:/work/README.md:ro
+    - ${TEST_CHECKOUT:?}/LICENSE:/work/LICENSE:ro
+    - ${TEST_CHECKOUT:?}/containers/package/run.py:/run_package.py:ro
+    - ${REPRO_WHEELHOUSE:?Select WHEELHOUSE}:/wheels:ro
+services:
+  package:
+    <<: *package-test
+    command: [-B, /run_package.py, build]
+  operator:
+    image: ${TEST_IMAGE:?}
+    user: "${TEST_UID:?}:${TEST_GID:?}"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    working_dir: /work
+    entrypoint: [python]
+    pids_limit: 128
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    tmpfs: [/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /work:/work/make/bootstrap/acquisition
+    volumes:
+      - ${TEST_CHECKOUT:?}:/work:ro
+    command: [-B, /shared-test-suite.py, /work/tests/operator, --top-level, /work/tests/operator, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]

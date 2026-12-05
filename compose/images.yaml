@@ -1,0 +1,28 @@
+# Package recipes use an external worker and declared environments, not invented
+# application image builds. The fixture target is its actual Node assembly.
+services:
+  resolver:
+    image: &resolver-image ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
+  package:
+    image: &package-base docker.io/library/python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d
+    x-package: &qualification
+      project: ../builds/package/pyproject.toml
+      lock: ../builds/package/wheelhouse.lock
+      groups: [scientific]
+      base: *package-base
+      resolver: *resolver-image
+  contracts:
+    image: *package-base
+    x-package:
+      <<: *qualification
+      lock: ../builds/package/contracts-wheelhouse.lock
+      groups: []
+  fixtures:
+    image: nmr-input/fixtures:local
+    build:
+      context: containers/fixtures
+      dockerfile: Dockerfile
+      platforms: [linux/amd64]
+      network: none
+      additional_contexts:
+        node-base: docker-image://docker.io/library/node:24-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf

@@ -1,7 +1,0 @@
-# Python 3.14 supplies deferred Template messages; RDKit needs the glibc runtime.
-image = "docker.io/library/python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d"
-
-[wheelhouse]
-name = "wheelhouse-0.2.0.pyz"
-url = "https://github.com/numpde/wheelhouse/releases/download/v0.2.0/wheelhouse.pyz"
-sha256 = "b9730fd1dd9668e98f55a952e64328f193b5d2ca6d203fc1c150332fc672e90a"
