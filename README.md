@@ -73,7 +73,9 @@ a licence grant for this package's code.
 
 ## Consumer installation
 
-The package requires Python 3.14 and `nmr-diagnostics==0.1.1`. Declare the
+The package requires Python 3.14 and `nmr-diagnostics>=0.1.1,<0.2`. Consumers
+select one exact diagnostics version and artifact in their deployment lock;
+this package does not force compatible patch upgrades to happen together. Declare the
 released wheels and their SHA-256 hashes in the consumer's existing Wheelhouse
 project. Release assets include the exact wheel metadata, a simple package
 listing, checksums and qualification records. The package's own dependency
