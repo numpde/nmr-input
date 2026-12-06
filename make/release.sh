@@ -38,6 +38,8 @@ release_source_unchanged() {
 
 case $action in
     build|prepare)
+        artifact_source=$run/outputs/worker-artifacts
+        mkdir -m 700 -- "$artifact_source"
         tag=
         if [[ $action == prepare ]]; then tag=$selection; fi
         operation_call 'admit release policy before qualification' 30 stdio python3 -S -B \
@@ -51,8 +53,8 @@ case $action in
         operation_call 'admit package release intent' 30 stdio python3 -S -B \
             "$captured/infrastructure/release.py" prepare "$captured" "$run/outputs" \
             "$operation_source_revision" "$tag" "$repository" "$run/inputs/source-status" "$contracts_image"
-        operation_call 'admit scientific artifact payload' 30 stdio python3 -S -B \
-            "$captured/infrastructure/release.py" extract "$run/outputs" "$operation_log_directory/stdout.log"
+        operation_call 'capture qualified artifact files' 30 stdio python3 -S -B \
+            "$captured/infrastructure/release.py" capture "$run/outputs" "$artifact_source"
         scientific_log=$operation_log_directory/stderr.log
         operation_host_identity "$acquisition" "$contracts_image" /usr/local/bin/python "$(id -u)" "$(id -g)"
         operation_run untimed --pull never --network none --read-only --user "$operation_host_uid:$operation_host_gid" \

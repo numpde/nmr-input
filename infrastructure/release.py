@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import shutil
 import sys
-import tarfile
 import tomllib
 import zipfile
 
@@ -95,7 +94,8 @@ def prepare(
     (release_outputs / 'request.json').write_text(json.dumps(release_request, indent=2) + '\n')
 
 
-def extract_artifacts(*, release_outputs: Path, artifact_bundle: Path) -> None:
+def capture_artifacts(*, release_outputs: Path, artifact_source: Path) -> None:
+    """Retain regular artifact bytes from the retired producer's explicit file grant."""
     release_request = json.loads((release_outputs / 'request.json').read_text())
     package_version = release_request['version']
     qualified_artifacts = release_outputs / 'artifacts'
@@ -103,23 +103,16 @@ def extract_artifacts(*, release_outputs: Path, artifact_bundle: Path) -> None:
     qualified_artifacts.mkdir()
     expected_artifact_names = {f'nmr_input-{package_version}-py3-none-any.whl', f'nmr_input-{package_version}.tar.gz'}
 
-    with tarfile.open(artifact_bundle) as artifact_archive:
-        archive_members = artifact_archive.getmembers()
+    observed_artifact_names = {artifact_path.name for artifact_path in artifact_source.iterdir()}
 
-        if (
-            ({
-                artifact_member.name
-                for artifact_member in archive_members
-            } != expected_artifact_names) or
-            (len(archive_members) != 2) or
-            not all(
-                artifact_member.isfile()
-                for artifact_member in archive_members
-            )
-        ):
-            raise ValueError('Build returned an unexpected artifact set; qualification log retained.')
+    if not (observed_artifact_names == expected_artifact_names):
+        raise ValueError(
+            f'Cannot capture nmr-input {package_version} artifacts: '
+            f'expected {sorted(expected_artifact_names)!r}; received {sorted(observed_artifact_names)!r}.'
+        )
 
-        artifact_archive.extractall(qualified_artifacts, filter='data')
+    for artifact_name in sorted(expected_artifact_names):
+        copy_input(input_path=artifact_source / artifact_name, captured_path=qualified_artifacts / artifact_name)
 
 
 def qualify(*, package_source: Path, release_outputs: Path, qualification_log: Path) -> None:
@@ -335,8 +328,8 @@ def main(phase_arguments: list[str]) -> None:
                 source_dirty=bool(Path(source_status).read_bytes()),
                 contracts_image=contracts_image,
             )
-        case ['extract', release_outputs, artifact_bundle]:
-            extract_artifacts(release_outputs=Path(release_outputs), artifact_bundle=Path(artifact_bundle))
+        case ['capture', release_outputs, artifact_source]:
+            capture_artifacts(release_outputs=Path(release_outputs), artifact_source=Path(artifact_source))
         case ['qualify', package_source, release_outputs, qualification_log]:
             qualify(
                 package_source=Path(package_source),

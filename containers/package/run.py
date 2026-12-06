@@ -1,4 +1,4 @@
-"""Build and qualify installed artifacts offline; emit only the artifact tar on stdout."""
+"""Build and qualify offline, then retain exact artifacts in the declared output mount."""
 
 import hashlib
 from pathlib import Path
@@ -25,30 +25,33 @@ def payload(built_wheel: Path) -> dict[str, bytes]:
 
 def contracts() -> int:
     """Install the qualified artifact in the separately checked light environment."""
-    venv.create('/tmp/contracts', with_pip=True, system_site_packages=True)
     (qualified_wheel,) = Path('/artifacts').glob('nmr_input-*.whl')
 
+    # A private import prefix preserves this lightweight probe's noexec scratch.
     run_backend(
         [
-            '/tmp/contracts/bin/python',
+            sys.executable,
             '-m',
             'pip',
             '--isolated',
             'install',
             '--no-index',
             '--no-deps',
+            '--target',
+            '/tmp/contracts',
             str(qualified_wheel),
         ]
     )
 
     run_backend(
         [
-            '/tmp/contracts/bin/python',
+            sys.executable,
             '-I',
             '-c',
+            'import sys; sys.path.insert(0, "/tmp/contracts"); '
             'from nmr_input.operations import INSPECT_SOURCE, decode_source; '
             'from nmr_input.inspection import Inventory; '
-            'from nmr_input.refs import SourceRef; import sys; '
+            'from nmr_input.refs import SourceRef; '
             'assert not {"numpy", "nmrglue", "rdkit"}.intersection(sys.modules)',
         ]
     )
@@ -155,9 +158,8 @@ def main() -> int:
         )
 
     if sys.argv[1] == 'build':
-        with tarfile.open(fileobj=sys.stdout.buffer, mode='w|') as artifact_archive:
-            for qualified_artifact in sorted(built_artifacts.iterdir()):
-                artifact_archive.add(qualified_artifact, arcname=qualified_artifact.name)
+        for qualified_artifact in sorted(built_artifacts.iterdir()):
+            shutil.copyfile(qualified_artifact, Path('/artifact-output', qualified_artifact.name))
 
     return 0
 

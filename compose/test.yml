@@ -24,6 +24,8 @@ x-package-test: &package-test
     - ${TEST_CHECKOUT:?}/LICENSE:/work/LICENSE:ro
     - ${TEST_CHECKOUT:?}/containers/package/run.py:/run_package.py:ro
     - ${REPRO_WHEELHOUSE:?Select WHEELHOUSE}:/wheels:ro
+    # The captured checkout is inputs/repository within this owned run.
+    - ${TEST_CHECKOUT:?}/../../outputs/worker-artifacts:/artifact-output:rw
 x-test-suites: &test-suites
   package:
     <<: *package-test
