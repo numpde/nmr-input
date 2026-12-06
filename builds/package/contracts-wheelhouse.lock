@@ -1,0 +1,43 @@
+{
+  "inputs": {
+    "builds/package/pyproject.toml": "a1187487b6448258d39d9e1aef0b136fd88433b958c8abc2297dd73804a8c8e3"
+  },
+  "metadata": {
+    "b8fb792ecc5f22f5324192a6ba30bacaeaa4ebdffbc27e777914ae3fe23035be": "d67769c6119c766605659f67ee3c74bff8c7c01cc2dfc8f1a7a3fc46caa14249"
+  },
+  "requested-groups": [],
+  "resolution": {
+    "created-by": "uv",
+    "lock-version": "1.0",
+    "packages": [
+      {
+        "index": "https://raw.githubusercontent.com/numpde/nmr-provider-tools/17ddc16805f8b773bde749c765153616102b616f/simple/nmr-diagnostics.html",
+        "name": "nmr-diagnostics",
+        "version": "0.1.2",
+        "wheels": [
+          {
+            "hashes": {
+              "sha256": "b8fb792ecc5f22f5324192a6ba30bacaeaa4ebdffbc27e777914ae3fe23035be"
+            },
+            "name": "nmr_diagnostics-0.1.2-py3-none-any.whl",
+            "url": "https://github.com/numpde/nmr-provider-tools/releases/download/nmr-diagnostics-v0.1.2/nmr_diagnostics-0.1.2-py3-none-any.whl"
+          }
+        ]
+      }
+    ],
+    "requires-python": ">=3.14.10"
+  },
+  "target": {
+    "abi": "cpython-314-x86_64-linux-gnu",
+    "implementation_name": "cpython",
+    "implementation_version": "3.14.10",
+    "os_name": "posix",
+    "platform_machine": "x86_64",
+    "platform_python_implementation": "CPython",
+    "platform_system": "Linux",
+    "python_full_version": "3.14.10",
+    "python_version": "3.14",
+    "sys_platform": "linux"
+  },
+  "wheelhouse-lock": 1
+}
