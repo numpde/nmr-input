@@ -7,14 +7,15 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 action=$1
 export NMR_SELECTED_DOCKER_ENDPOINT=$2 REPRO_WHEELHOUSE=$3 GH_HOST=github.com
 selection=$4
-tools=$root/make/bootstrap/acquisition/tools
-export PYTHONPATH=$tools/..
+acquisition=$root/make/bootstrap/acquisition
+tools=$acquisition/tools
+export PYTHONPATH=$acquisition
 source "$tools/container_operation.sh"
 operation_begin --exclusive "$root" "package-$action" package release.json
 run=$operation_record_run
 mkdir -m 700 -- "$run/outputs"
 operation_call 'verify shared source' 30 stdio python3 -I -S -B \
-    "$tools/../acquisition_tool/source_update.py" verify --source-dir "$tools/.."
+    "$acquisition/acquisition_tool/source_update.py" verify --source-dir "$acquisition"
 operation_call 'inspect source cleanliness' 30 stdio git -C "$root" status --porcelain > "$run/inputs/source-status"
 if [[ $action != build && -s $run/inputs/source-status ]]; then
     printf '%s\n' 'Release preparation and publication require a clean committed checkout.' >&2
@@ -53,7 +54,7 @@ case $action in
         operation_call 'admit scientific artifact payload' 30 stdio python3 -S -B \
             "$captured/infrastructure/release.py" extract "$run/outputs" "$operation_log_directory/stdout.log"
         scientific_log=$operation_log_directory/stderr.log
-        operation_host_identity "$tools/.." "$contracts_image" /usr/local/bin/python "$(id -u)" "$(id -g)"
+        operation_host_identity "$acquisition" "$contracts_image" /usr/local/bin/python "$(id -u)" "$(id -g)"
         operation_run untimed --pull never --network none --read-only --user "$operation_host_uid:$operation_host_gid" \
             --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m --cpus 1 \
             --tmpfs /tmp:rw,nosuid,nodev,size=256m --env HOME=/tmp --env PYTHONDONTWRITEBYTECODE=1 \

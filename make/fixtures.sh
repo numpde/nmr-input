@@ -3,13 +3,14 @@
 set -euo pipefail
 umask 077
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-tools=$root/make/bootstrap/acquisition/tools
-export PYTHONPATH=$tools/..
+acquisition=$root/make/bootstrap/acquisition
+tools=$acquisition/tools
+export PYTHONPATH=$acquisition
 
 if [[ ${1-} == npm-worker ]]; then
     [[ $# == 8 ]] || exit 2
     endpoint=$2 bootstrap=$3 node_image=$4 route=$5 frontend=$6 frontend_source=$7 receipt=$8
-    source "$tools/../acquisition_tool/owner.sh"
+    source "$acquisition/acquisition_tool/owner.sh"
     install_fixture_dependencies() {
         local status
         local -a grants=(--read-only --cap-drop ALL --security-opt no-new-privileges
@@ -40,7 +41,7 @@ else
 fi
 run=$operation_record_run
 operation_call 'verify shared fixture source' 30 stdio python3 -I -S -B \
-    "$tools/../acquisition_tool/source_update.py" verify --source-dir "$tools/.."
+    "$acquisition/acquisition_tool/source_update.py" verify --source-dir "$acquisition"
 operation_call --controller 'capture fixture recipe' untimed stdio \
     bash -c 'trap "" HUP INT TERM; umask 022; exec "$@"' bash \
     python3 -I -S -B "$tools/image_build.py" source "$root" "$run"
@@ -77,7 +78,7 @@ else
     read -r fixture_image < "$run/inputs/test-image.id"
     # The selected Engine's default user namespace owns both application images.
     # Node has no Python; use the declared Python bootstrap for this mapping.
-    operation_host_identity "$tools/.." "$bootstrap" /usr/local/bin/python "$(id -u)" "$(id -g)"
+    operation_host_identity "$acquisition" "$bootstrap" /usr/local/bin/python "$(id -u)" "$(id -g)"
     operation_run untimed --pull never --network none --read-only --user "$operation_host_uid:$operation_host_gid" \
         --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --cpus 2 --memory 2g --memory-swap 2g \
         --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777 \
