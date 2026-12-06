@@ -1,6 +1,6 @@
 # Package recipes use an external worker and declared environments, not invented
 # application image builds. The fixture target is its actual Node assembly.
-services:
+x-build-targets: &build-targets
   resolver:
     image: &resolver-image ghcr.io/astral-sh/uv@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0
   package:
@@ -26,3 +26,6 @@ services:
       network: none
       additional_contexts:
         node-base: docker-image://docker.io/library/node:24-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf
+
+# Compose validates this same target map; the extension retains metadata in JSON.
+services: *build-targets

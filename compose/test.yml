@@ -24,7 +24,7 @@ x-package-test: &package-test
     - ${TEST_CHECKOUT:?}/LICENSE:/work/LICENSE:ro
     - ${TEST_CHECKOUT:?}/containers/package/run.py:/run_package.py:ro
     - ${REPRO_WHEELHOUSE:?Select WHEELHOUSE}:/wheels:ro
-services:
+x-test-suites: &test-suites
   package:
     <<: *package-test
     command: [-B, /run_package.py, build]
@@ -48,3 +48,6 @@ services:
     volumes:
       - ${TEST_CHECKOUT:?}:/work:ro
     command: [-B, /shared-test-suite.py, /work/tests/operator, --top-level, /work/tests/operator, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
+
+# Normalize runtime grants from the same suites while retaining their metadata.
+services: *test-suites
