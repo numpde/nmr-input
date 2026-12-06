@@ -9,7 +9,7 @@ x-package-test: &package-test
   cpus: 2
   mem_limit: 2g
   memswap_limit: 2g
-  tmpfs: [/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777]
+  tmpfs: ["/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777"]
   working_dir: /work
   entrypoint: [python]
   environment:
@@ -41,7 +41,7 @@ x-test-suites: &test-suites
     cpus: 1
     mem_limit: 512m
     memswap_limit: 512m
-    tmpfs: [/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777"]
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONPATH: /work:/work/make/bootstrap/acquisition
