@@ -114,6 +114,12 @@ def capture_artifacts(*, release_outputs: Path, artifact_source: Path) -> None:
     for artifact_name in sorted(expected_artifact_names):
         copy_input(input_path=artifact_source / artifact_name, captured_path=qualified_artifacts / artifact_name)
 
+    # The producer has retired and the admitted copies own these exact bytes.
+    for artifact_name in sorted(expected_artifact_names):
+        (artifact_source / artifact_name).unlink()
+
+    artifact_source.rmdir()
+
 
 def qualify(*, package_source: Path, release_outputs: Path, qualification_log: Path) -> None:
     release_request = json.loads((release_outputs / 'request.json').read_text())

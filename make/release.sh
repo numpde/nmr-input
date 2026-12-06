@@ -46,6 +46,7 @@ case $action in
             "$root/infrastructure/release.py" intent "$root" "$tag"
         source "$tools/test.sh"
         test_worker package package 'test_*.py' 1 > "$run/logs/package-client.log" 2>&1
+        operation_remove "$operation_container"
         captured=$run/inputs/repository
         operation_call 'select prepared lightweight environment' 30 stdio python3 -I -S -B \
             "$tools/image_build.py" selected-image "$root" contracts "$NMR_SELECTED_DOCKER_ENDPOINT" > "$run/inputs/contracts-image.id"
