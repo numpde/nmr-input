@@ -46,9 +46,10 @@ x-test-suites: &test-suites
     tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777"]
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
-      PYTHONPATH: /work:/work/make/bootstrap/acquisition
+      PYTHONPATH: /work:/hub
     volumes:
       - ${TEST_CHECKOUT:?}:/work:ro
+      - ${TEST_HUB:?The shared test owner supplies captured hub source}:/hub:ro
     command: [-B, /shared-test-suite.py, /work/tests/operator, --top-level, /work/tests/operator, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
 
 # Normalize runtime grants from the same suites while retaining their metadata.

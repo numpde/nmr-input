@@ -3,9 +3,8 @@
 set -euo pipefail
 umask 077
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-acquisition=$root/make/bootstrap/acquisition
+acquisition=${HUB_RELEASE_ROOT:?Run through make}
 tools=$acquisition/tools
-export PYTHONPATH=$acquisition
 
 if [[ ${1-} == npm-worker ]]; then
     [[ $# == 8 ]] || exit 2
@@ -40,41 +39,39 @@ else
     exit 2
 fi
 run=$operation_record_run
-operation_call 'verify shared fixture source' 30 stdio python3 -I -S -B \
-    "$acquisition/acquisition_tool/source_update.py" verify --source-dir "$acquisition"
 operation_call --controller 'capture fixture recipe' untimed stdio \
     bash -c 'trap "" HUP INT TERM; umask 022; exec "$@"' bash \
-    python3 -I -S -B "$tools/image_build.py" source "$root" "$run"
+    python3 -I -S -B "$acquisition/hub/image_build.py" source "$root" "$run"
 captured=$run/inputs/repository
 operation_call 'render fixture declarations' 30 stdio "${engine[@]}" compose --env-file /dev/null \
     --project-directory "$captured" -f "$captured/compose/images.yaml" config --no-path-resolution --format json > "$run/inputs/images.json"
-operation_call 'project fixture image facts' 30 stdio python3 -S -B "$captured/infrastructure/fixtures/run.py" facts "$run"
+operation_call 'project fixture image facts' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B "$captured/infrastructure/fixtures/run.py" facts "$run"
 read -r node_reference < "$run/inputs/node-image"
 read -r bootstrap_reference < "$run/inputs/python-image"
 operation_call 'select acquired Node image' 30 stdio python3 -I -S -B \
-    "$tools/image_build.py" acquired-image "$root" "$NMR_SELECTED_DOCKER_ENDPOINT" "$node_reference" > "$run/inputs/node-image.id"
+    "$acquisition/hub/image_build.py" acquired-image "$root" "$NMR_SELECTED_DOCKER_ENDPOINT" "$node_reference" > "$run/inputs/node-image.id"
 operation_call 'select acquired fixture bootstrap' 30 stdio python3 -I -S -B \
-    "$tools/image_build.py" acquired-image "$root" "$NMR_SELECTED_DOCKER_ENDPOINT" "$bootstrap_reference" > "$run/inputs/python-image.id"
+    "$acquisition/hub/image_build.py" acquired-image "$root" "$NMR_SELECTED_DOCKER_ENDPOINT" "$bootstrap_reference" > "$run/inputs/python-image.id"
 read -r node_image < "$run/inputs/node-image.id"
 read -r bootstrap < "$run/inputs/python-image.id"
 
 if [[ $action == image ]]; then
     operation_call --controller 'capture pinned frontend recipe' untimed stdio \
         bash -c 'trap "" HUP INT TERM; exec "$@"' bash \
-        python3 -S -B "$captured/infrastructure/fixtures/run.py" capture "$captured" "$frontend" "$run/inputs/frontend-source"
+        env PYTHONPATH="$acquisition" python3 -S -B "$captured/infrastructure/fixtures/run.py" capture "$captured" "$frontend" "$run/inputs/frontend-source"
     mkdir -m 755 -- "$run/inputs/frontend"
     operation_call --controller --acquisition-receipt "$run/logs/npm.retired" 'acquire pinned npm selection' untimed stdio \
         bash "$captured/make/fixtures.sh" npm-worker "$NMR_SELECTED_DOCKER_ENDPOINT" "$bootstrap" "$node_image" \
         "$route" "$run/inputs/frontend" "$run/inputs/frontend-source" "$run/logs/npm.retired" > "$run/logs/npm.log" 2>&1
     operation_call 'read fixture Bake recipe' 30 stdio env --chdir="$captured" "${engine[@]}" buildx bake \
         -f "$captured/compose/images.yaml" --print fixtures > "$run/inputs/target.json"
-    operation_call 'bind acquired npm context' 30 stdio python3 -S -B "$captured/infrastructure/fixtures/run.py" plan "$run"
+    operation_call 'bind acquired npm context' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B "$captured/infrastructure/fixtures/run.py" plan "$run"
     source "$tools/image_build.sh"
     image_build_run fixtures
 else
     cp -- "$run/inputs/images.json" "$run/inputs/test-profiles.json"
     operation_call 'select qualified fixture image' 30 stdio python3 -I -S -B \
-        "$tools/image_build.py" test-selection "$root" "$run" fixtures "$NMR_SELECTED_DOCKER_ENDPOINT"
+        "$acquisition/hub/image_build.py" test-selection "$root" "$run" fixtures "$NMR_SELECTED_DOCKER_ENDPOINT"
     read -r fixture_image < "$run/inputs/test-image.id"
     # The selected Engine's default user namespace owns both application images.
     # Node has no Python; use the declared Python bootstrap for this mapping.
@@ -85,6 +82,6 @@ else
         --mount "type=bind,src=$captured/infrastructure/fixtures,dst=/generators,readonly" \
         --mount "type=bind,src=$captured/builds/fixtures/frontend.json,dst=/frontend.json,readonly" \
         --entrypoint node "$fixture_image" /generators/generate.mjs > "$run/logs/generator-client.log" 2>&1
-    operation_call 'admit and publish generated specimens' 30 stdio python3 -S -B \
+    operation_call 'admit and publish generated specimens' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
         "$captured/infrastructure/fixtures/run.py" write "$captured" "$root" "$operation_log_directory/stdout.log"
 fi

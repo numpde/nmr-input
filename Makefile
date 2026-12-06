@@ -3,7 +3,7 @@ override .SHELLFLAGS := -eu -o pipefail -c
 override .DEFAULT_GOAL := help
 override REPOSITORY_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 
-include $(REPOSITORY_ROOT)/make/bootstrap/acquisition/tools/provider.mk
+include $(REPOSITORY_ROOT)/hub/bootstrap/tools/hub.mk
 
 # Release choices are literal operator inputs, just like shared package choices.
 override export REPRO_EXPLICIT_INPUTS += $(foreach name,TAG ARTIFACTS FRONTEND_SOURCE,$(if $(filter command line,$(origin $(name))),$(name)))

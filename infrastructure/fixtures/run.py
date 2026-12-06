@@ -6,8 +6,8 @@ import sys
 import tarfile
 
 from acquisition_tool.context import materialize_git
-from tools.image_build import immutable_image, write_arguments
-from tools.work import read_image_id, read_record, write_record
+from hub.image_build import immutable_image, write_arguments
+from hub.work import read_image_id, read_record, write_record
 
 
 def capture_frontend(*, recipe_source: Path, frontend_checkout: Path, captured_frontend: Path) -> None:

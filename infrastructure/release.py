@@ -11,7 +11,7 @@ import tomllib
 import zipfile
 
 from acquisition_tool.context import open_regular_file
-from tools.image_build import copy_input
+from hub.image_build import copy_input
 
 
 def digest(release_artifact: Path) -> str:

@@ -7,15 +7,12 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 action=$1
 export NMR_SELECTED_DOCKER_ENDPOINT=$2 REPRO_WHEELHOUSE=$3 GH_HOST=github.com
 selection=$4
-acquisition=$root/make/bootstrap/acquisition
+acquisition=${HUB_RELEASE_ROOT:?Run through make}
 tools=$acquisition/tools
-export PYTHONPATH=$acquisition
 source "$tools/container_operation.sh"
 operation_begin --exclusive "$root" "package-$action" package release.json
 run=$operation_record_run
 mkdir -m 700 -- "$run/outputs"
-operation_call 'verify shared source' 30 stdio python3 -I -S -B \
-    "$acquisition/acquisition_tool/source_update.py" verify --source-dir "$acquisition"
 operation_call 'inspect source cleanliness' 30 stdio git -C "$root" status --porcelain > "$run/inputs/source-status"
 if [[ $action != build && -s $run/inputs/source-status ]]; then
     printf '%s\n' 'Release preparation and publication require a clean committed checkout.' >&2
@@ -24,7 +21,7 @@ fi
 repository=
 if [[ $action != build ]]; then
     operation_call 'inspect release repository' 30 stdio git -C "$root" remote get-url --push --all origin > "$run/inputs/push-urls"
-    repository=$(python3 -S -B "$root/infrastructure/release.py" repository "$run/inputs/push-urls")
+    repository=$(env PYTHONPATH="$acquisition" python3 -S -B "$root/infrastructure/release.py" repository "$run/inputs/push-urls")
 fi
 
 release_source_unchanged() {
@@ -42,19 +39,19 @@ case $action in
         mkdir -m 700 -- "$artifact_source"
         tag=
         if [[ $action == prepare ]]; then tag=$selection; fi
-        operation_call 'admit release policy before qualification' 30 stdio python3 -S -B \
+        operation_call 'admit release policy before qualification' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
             "$root/infrastructure/release.py" intent "$root" "$tag"
         source "$tools/test.sh"
         test_worker package package 'test_*.py' 1 > "$run/logs/package-client.log" 2>&1
         operation_remove "$operation_container"
         captured=$run/inputs/repository
         operation_call 'select prepared lightweight environment' 30 stdio python3 -I -S -B \
-            "$tools/image_build.py" selected-image "$root" contracts "$NMR_SELECTED_DOCKER_ENDPOINT" > "$run/inputs/contracts-image.id"
+            "$acquisition/hub/image_build.py" selected-image "$root" contracts "$NMR_SELECTED_DOCKER_ENDPOINT" > "$run/inputs/contracts-image.id"
         read -r contracts_image < "$run/inputs/contracts-image.id"
-        operation_call 'admit package release intent' 30 stdio python3 -S -B \
+        operation_call 'admit package release intent' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
             "$captured/infrastructure/release.py" prepare "$captured" "$run/outputs" \
             "$operation_source_revision" "$tag" "$repository" "$run/inputs/source-status" "$contracts_image"
-        operation_call 'capture qualified artifact files' 30 stdio python3 -S -B \
+        operation_call 'capture qualified artifact files' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
             "$captured/infrastructure/release.py" capture "$run/outputs" "$artifact_source"
         scientific_log=$operation_log_directory/stderr.log
         operation_host_identity "$acquisition" "$contracts_image" /usr/local/bin/python "$(id -u)" "$(id -g)"
@@ -66,7 +63,7 @@ case $action in
             --entrypoint /usr/local/bin/python "$contracts_image" -B /run_package.py contracts > "$run/logs/contracts-client.log" 2>&1
         operation_call 'assemble qualification evidence' 30 stdio cat "$scientific_log" "$operation_log_directory/stderr.log" \
             > "$run/inputs/qualification.log"
-        operation_call 'seal qualified artifacts' 30 stdio python3 -S -B \
+        operation_call 'seal qualified artifacts' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
             "$captured/infrastructure/release.py" qualify "$captured" "$run/outputs" "$run/inputs/qualification.log"
         if [[ $action == prepare ]]; then release_source_unchanged; fi
         printf -v operation_success 'Qualified artifacts: %s/outputs\n' "${run%.in-progress}"
@@ -74,17 +71,17 @@ case $action in
     publish)
         operation_call --controller 'capture publication source' untimed stdio \
             bash -c 'trap "" HUP INT TERM; exec "$@"' bash \
-            python3 -I -S -B "$tools/image_build.py" source "$root" "$run"
+            python3 -I -S -B "$acquisition/hub/image_build.py" source "$root" "$run"
         captured=$run/inputs/repository
         tag=$REPRO_TAG
         snapshot=$run/inputs/candidate
-        operation_call 'admit reviewed release candidate' 30 stdio python3 -S -B \
+        operation_call 'admit reviewed release candidate' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
             "$captured/infrastructure/release.py" admit "$captured" "$selection" "$snapshot" \
             "$operation_source_revision" "$tag" "$repository"
         operation_call 'list existing releases' 120 stdio gh api --paginate --slurp "repos/$repository/releases" > "$run/inputs/releases.json"
         operation_call 'inspect existing release tag' 120 stdio git -C "$root" ls-remote --tags \
             "https://github.com/$repository.git" "refs/tags/$tag" > "$run/inputs/tags"
-        operation_call 'admit new public identity' 30 stdio python3 -S -B \
+        operation_call 'admit new public identity' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
             "$captured/infrastructure/release.py" remote "$run/inputs/releases.json" "$run/inputs/tags" "$tag"
         release_source_unchanged
         operation_call --effect 'publish immutable release tag' 120 stdio git -C "$root" push origin "$operation_source_revision:refs/tags/$tag"
@@ -94,7 +91,7 @@ case $action in
             --verify-tag --draft --title "nmr-input ${tag#v}" --notes-file "$snapshot/release-notes.md" "${assets[@]}"
         operation_effect_pending=false
         operation_call 'read back draft assets' 120 stdio gh release download "$tag" --repo "$repository" --dir "$snapshot/downloaded"
-        operation_call 'verify public draft bytes' 30 stdio python3 -S -B "$captured/infrastructure/release.py" download "$snapshot"
+        operation_call 'verify public draft bytes' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B "$captured/infrastructure/release.py" download "$snapshot"
         operation_call --effect 'publish verified release' 120 stdio gh release edit "$tag" --repo "$repository" --draft=false
         operation_effect_pending=false
         mkdir -p -- "$root/simple"
