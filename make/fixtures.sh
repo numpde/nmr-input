@@ -70,6 +70,8 @@ if [[ $action == image ]]; then
     image_build_run fixtures
 else
     cp -- "$run/inputs/images.json" "$run/inputs/test-profiles.json"
+    source "$tools/image_build.sh"
+    image_current_inputs fixtures
     operation_call 'select qualified fixture image' 30 stdio python3 -I -S -B \
         "$acquisition/hub/image_build.py" test-selection "$root" "$run" fixtures "$NMR_SELECTED_DOCKER_ENDPOINT"
     read -r fixture_image < "$run/inputs/test-image.id"
