@@ -75,7 +75,7 @@ else
     read -r fixture_image < "$run/inputs/test-image.id"
     # The selected Engine's default user namespace owns both application images.
     # Node has no Python; use the declared Python bootstrap for this mapping.
-    operation_host_identity "$acquisition" "$bootstrap" /usr/local/bin/python "$(id -u)" "$(id -g)"
+    operation_host_identity "$run/inputs/hub" "$bootstrap" /usr/local/bin/python "$(id -u)" "$(id -g)"
     operation_run untimed --pull never --network none --read-only --user "$operation_host_uid:$operation_host_gid" \
         --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --cpus 2 --memory 2g --memory-swap 2g \
         --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777 \

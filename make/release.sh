@@ -54,7 +54,7 @@ case $action in
         operation_call 'capture qualified artifact files' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
             "$captured/infrastructure/release.py" capture "$run/outputs" "$artifact_source"
         scientific_log=$operation_log_directory/stderr.log
-        operation_host_identity "$acquisition" "$contracts_image" /usr/local/bin/python "$(id -u)" "$(id -g)"
+        operation_host_identity "$run/inputs/hub" "$contracts_image" /usr/local/bin/python "$(id -u)" "$(id -g)"
         operation_run untimed --pull never --network none --read-only --user "$operation_host_uid:$operation_host_gid" \
             --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m --cpus 1 \
             --tmpfs /tmp:rw,nosuid,nodev,size=256m --env HOME=/tmp --env PYTHONDONTWRITEBYTECODE=1 \
