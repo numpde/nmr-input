@@ -18,7 +18,7 @@ case "$operation" in
         # Pass its checkout and complete recipe as data, including newlines.
         [[ $# == 2 ]] || { printf '%s\n' 'Make must supply its checkout and one complete shell recipe.' >&2; exit 2; }
         exec "${python_command[@]}" acquisition_tool.source_update exec \
-            --root "$1" -- /bin/bash -eu -o pipefail -c "$2" ;;
+            --root "$1" -- /bin/bash --norc -eu -o pipefail -c "$2" ;;
     exec|verify|bootstrap-update|remove|clean|finish-setup|finish-update)
         exec "${python_command[@]}" acquisition_tool.source_update "$operation" "$@" ;;
     setup|setup-import|update) ;;
@@ -44,11 +44,7 @@ if [[ $operation == setup || $operation == update ]]; then
         cache_status=$?
         if [[ $operation == setup ]]; then [[ $cache_status == 3 ]] || exit "$cache_status"; fi
         source "$package_root/tools/operator.sh" "$PWD"
-        network_device=$(choose_network_interface "${NETWORK_INTERFACE_INPUT-}" "${NETWORK_INTERFACE_INPUT_ORIGIN-}")
-        if [[ $network_device == system ]]; then
-            printf '%s\n' 'Source updates require a named NETWORK_INTERFACE; default routing is not supported.' >&2
-            exit 2
-        fi
+        network_device=$(choose_network_interface "${NETWORK_INTERFACE_INPUT-}" "${NETWORK_INTERFACE_INPUT_ORIGIN-}" false)
     fi
 fi
 

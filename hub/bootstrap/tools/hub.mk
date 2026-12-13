@@ -5,8 +5,11 @@ ifndef REPOSITORY_ROOT
 $(error Set REPOSITORY_ROOT before including the shared provider fragment)
 endif
 override hub_bootstrap := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
-override SHELL := /bin/bash
-override .SHELLFLAGS := $(hub_bootstrap)/acquisition_tool/maintain_source.sh shell $(REPOSITORY_ROOT)
+# Make's parse-time shells retain its original environment. Remove Bash's
+# startup hook before Bash starts, and exclude automatic remote rc-file loading.
+override SHELL := /usr/bin/env
+override owned_bash_arguments := -u BASH_ENV /bin/bash --norc
+override .SHELLFLAGS := $(owned_bash_arguments) $(hub_bootstrap)/acquisition_tool/maintain_source.sh shell $(REPOSITORY_ROOT)
 override provider_tools := $${HUB_RELEASE_ROOT}/tools
 override hub_python := $${HUB_RELEASE_ROOT}/hub
 override export HUB_CHECKOUT_ROOT := $(REPOSITORY_ROOT)
@@ -21,19 +24,20 @@ override export REPRO_DEPLOYMENT := $(value DEPLOYMENT)
 override export REPRO_STAGE := $(value STAGE)
 override export REPRO_UPGRADE_PACKAGE := $(value UPGRADE_PACKAGE)
 override export REPRO_TEST_SUITE := $(value TEST_SUITE)
+override export REPRO_RECOVERY_RUN := $(if $(filter command line,$(origin RUN)),$(value RUN))
 override export REPRO_TEST_PATTERN := $(if $(filter command line,$(origin TEST_PATTERN)),$(value TEST_PATTERN),test*.py)
 override export REPRO_TEST_WORKERS := $(if $(filter command line,$(origin TEST_WORKERS)),$(value TEST_WORKERS),4)
 override export DOCKER_CONTEXT_INPUT := $(value DOCKER_CONTEXT)
 override export DOCKER_CONTEXT_INPUT_ORIGIN := $(origin DOCKER_CONTEXT)
 override export NETWORK_INTERFACE_INPUT := $(if $(filter command line,$(origin NETWORK_INTERFACE)),$(value NETWORK_INTERFACE))
 override export NETWORK_INTERFACE_INPUT_ORIGIN := $(origin NETWORK_INTERFACE)
-unexport PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE TEST_SUITE TEST_PATTERN TEST_WORKERS DOCKER_CONTEXT NETWORK_INTERFACE NMR_SELECTED_DOCKER_ENDPOINT ARCHIVE RELEASE_SHA VERSION
+unexport PROFILE WHEELHOUSE DEPLOYMENT STAGE UPGRADE_PACKAGE TEST_SUITE TEST_PATTERN TEST_WORKERS DOCKER_CONTEXT NETWORK_INTERFACE NMR_SELECTED_DOCKER_ENDPOINT ARCHIVE RELEASE_SHA VERSION RUN
 
 # Cold commands use only the checked-in bootstrap. Every other recipe, including
 # Make's shell-based discovery, authenticates and leases its pinned host release.
 .PHONY: hub/setup hub/update packages/tool/update hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean
-help hub/setup hub/update packages/tool/update hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean: override SHELL := /bin/bash
-help hub/setup hub/update packages/tool/update hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean: override .SHELLFLAGS := -eu -o pipefail -c
+help hub/setup hub/update packages/tool/update hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean: override SHELL := /usr/bin/env
+help hub/setup hub/update packages/tool/update hub/import hub/verify hub/bootstrap/update hub/remove hub/tmp/clean: override .SHELLFLAGS := $(owned_bash_arguments) -eu -o pipefail -c
 hub/setup: ## Download and install the pinned shared tools using this host's network settings.
 	@exec bash "$(hub_bootstrap)/acquisition_tool/maintain_source.sh" setup --root "$(REPOSITORY_ROOT)"
 hub/update: ## Adopt VERSION from verified public metadata, including its generated bootstrap.
@@ -69,7 +73,7 @@ packages/tool: ## Acquire the declared Wheelhouse release; select PROFILE, WHEEL
 packages/prepare: ## Acquire exact declared source wheels before resolving an environment.
 packages/lock: ## Resolve and apply one complete environment; optionally select UPGRADE_PACKAGE.
 packages/stage: ## Resolve and retain a complete environment for review without replacing its lock.
-packages/apply: ## Apply the exact reviewed STAGE run if its captured inputs still match.
+packages/apply: ## Apply a compatible reviewed stage; select STAGE only when needed. No wheel pool is required.
 packages/acquire: ## Acquire the complete locked wheel selection into WHEELHOUSE.
 packages/check: ## Verify the complete locked wheel selection offline.
 build: ## Build the declared target offline from committed source and its complete environment.
@@ -78,18 +82,20 @@ packages/tool packages/prepare packages/lock packages/stage packages/apply packa
 	profiles=$$($(provider_profiles)); \
 	profile=$$(choose PROFILE "$$profiles"); wheel_pool=-; \
 	package_action='$(@F)'; route=none; package_options=(); \
-	if [[ $$package_action != build ]] || $$($(provider_declaration) | python3 -I -S -B "$(hub_python)/image_build.py" package-required "$$profile"); then wheel_pool=$$(choose WHEELHOUSE); fi; \
+	if [[ $$package_action != apply ]]; then \
+	  if [[ $$package_action != build ]] || $$($(provider_declaration) | python3 -I -S -B "$(hub_python)/image_build.py" package-required "$$profile"); then wheel_pool=$$(choose WHEELHOUSE); fi; \
+	fi; \
 	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' STAGE '* && $$package_action != apply ]]; then printf '%s\n' 'STAGE belongs only to packages/apply.' >&2; exit 2; fi; \
 	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' UPGRADE_PACKAGE '* && $$package_action != lock && $$package_action != stage ]]; then printf '%s\n' 'UPGRADE_PACKAGE belongs only to packages/lock or packages/stage.' >&2; exit 2; fi; \
 	case $$package_action in tool|prepare|lock|stage|acquire) route=$$(choose_network_interface "$$NETWORK_INTERFACE_INPUT" "$$NETWORK_INTERFACE_INPUT_ORIGIN");; esac; \
-	if [[ $$package_action == apply ]]; then package_options+=(--stage "$$(choose STAGE)"); fi; \
+	if [[ $$package_action == apply && " $$REPRO_EXPLICIT_INPUTS " == *' STAGE '* ]]; then package_options+=(--stage "$$REPRO_STAGE"); fi; \
 	if [[ " $$REPRO_EXPLICIT_INPUTS " == *' UPGRADE_PACKAGE '* ]]; then package_options+=(--upgrade-package "$$(choose UPGRADE_PACKAGE)"); fi; \
 	if [[ $$package_action == build ]]; then \
 		exec bash "$(provider_tools)/image_build.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$profile" "$$wheel_pool"; \
 	fi; \
 	exec bash "$(provider_tools)/package.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$package_action" "$$wheel_pool" "$$route" --profile "$$profile" "$${package_options[@]}"
 
-.PHONY: test images/acquire images/retire tmp/clean tmp/timer/install
+.PHONY: test images/acquire images/retire tmp/clean tmp/timer/install cleanup/timer/install
 images/acquire: ## Acquire all declared immutable base/context images through the selected interface into this Docker store.
 	@$(provider_inputs); route=$$(choose_network_interface "$$NETWORK_INTERFACE_INPUT" "$$NETWORK_INTERFACE_INPUT_ORIGIN"); \
 	exec bash "$(provider_tools)/acquire.sh" --images "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$route"
@@ -101,6 +107,11 @@ test: ## Run TEST_SUITE from compose/test.yml against PROFILE's built image; TES
 
 images/retire: ## Remove obsolete owned image IDs after checking active runs, aliases and container borrowers.
 	@$(provider_inputs); exec bash "$(provider_tools)/image_retirement.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT"
+
+.PHONY: operations/reconcile
+operations/reconcile: ## Close one abandoned RUN wrapper after checking current native clients, input borrowers and dependencies.
+	@[[ -n $$REPRO_RECOVERY_RUN ]] || { printf '%s\n' 'Supply RUN=<dated .in-progress directory> on the make command line.' >&2; exit 2; }; \
+	$(provider_inputs); exec bash "$(provider_tools)/run_recovery.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$REPRO_RECOVERY_RUN"
 
 ifneq ($(wildcard $(REPOSITORY_ROOT)/make/deploy.sh),)
 .PHONY: up down config status logs
@@ -119,3 +130,6 @@ tmp/clean: ## Remove expired completed runs, preserving unfinished runs and borr
 
 tmp/timer/install: ## Install the existing daily cleanup owner for this checkout.
 	@python3 -I -S -B "$(hub_python)/work.py" --root "$(REPOSITORY_ROOT)" timer-install
+
+cleanup/timer/install: ## Bind daily image and run cleanup to this checkout and the selected local engine.
+	@$(provider_inputs); exec python3 -I -S -B "$(hub_python)/work.py" --root "$(REPOSITORY_ROOT)" timer-install --engine "$$NMR_SELECTED_DOCKER_ENDPOINT"
