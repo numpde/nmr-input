@@ -1,6 +1,7 @@
 """Build and qualify offline, then retain exact artifacts in the declared output mount."""
 
 import hashlib
+from importlib import import_module
 from pathlib import Path
 import shutil
 import subprocess
@@ -35,6 +36,7 @@ def contracts() -> int:
             'pip',
             '--isolated',
             'install',
+            '--root-user-action=ignore',
             '--no-index',
             '--no-deps',
             '--target',
@@ -43,18 +45,17 @@ def contracts() -> int:
         ]
     )
 
-    run_backend(
-        [
-            sys.executable,
-            '-I',
-            '-c',
-            'import sys; sys.path.insert(0, "/tmp/contracts"); '
-            'from nmr_input.operations import INSPECT_SOURCE, decode_source; '
-            'from nmr_input.inspection import Inventory; '
-            'from nmr_input.refs import SourceRef; '
-            'assert not {"numpy", "nmrglue", "rdkit"}.intersection(sys.modules)',
-        ]
-    )
+    sys.path.insert(0, '/tmp/contracts')
+    operations = import_module('nmr_input.operations')
+    source = import_module('nmr_input.refs').SourceRef('contracts:probe')
+    access = import_module('nmr_input.access').SnapshotAccess({source.upload_ref: b'probe'})
+    inventory = import_module('nmr_input.inspection').Inventory((), True, ())
+
+    assert operations.INSPECT_SOURCE.name == 'inspect_source'
+    assert operations.decode_source({'upload_ref': source.upload_ref, 'member': None}) == source
+    assert access.read(source).contents == b'probe'
+    assert inventory.complete
+    assert not {'numpy', 'nmrglue', 'rdkit'}.intersection(sys.modules)
 
     print('Qualified lightweight interpreter contracts without scientific dependencies.', file=sys.stderr)
 
@@ -87,9 +88,10 @@ def main() -> int:
     run_backend(
         [
             package_python,
-            '-c',
-            'from setuptools.build_meta import build_wheel, build_sdist; '
-            'build_wheel("/tmp/artifacts"); build_sdist("/tmp/artifacts")',
+            '-B',
+            '/build_backend.py',
+            '/tmp/artifacts',
+            '--sdist',
         ],
         cwd=package_source,
     )
@@ -123,7 +125,7 @@ def main() -> int:
     Path('/tmp/rebuilt').mkdir()
 
     run_backend(
-        [package_python, '-c', 'from setuptools.build_meta import build_wheel; build_wheel("/tmp/rebuilt")'],
+        [package_python, '-B', '/build_backend.py', '/tmp/rebuilt'],
         cwd=rebuilt_source,
     )
 
