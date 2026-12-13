@@ -42,54 +42,65 @@ class SourceAccessTests(unittest.TestCase):
                         self.assertEqual(admitted_limit, getattr(access, limit_name))
 
     def test_configured_archive_limits_apply_before_zip_indexing(self):
-        archive_bytes = BytesIO()
+        for zip64_limit in (1, 2**31 - 1):
+            archive_bytes = BytesIO()
 
-        with ZipFile(archive_bytes, 'w') as archive:
-            for member_name in ('first', 'second', 'third'):
-                archive.writestr(member_name, b'x')
+            with patch('zipfile.ZIP64_LIMIT', zip64_limit), ZipFile(archive_bytes, 'w') as archive:
+                for member_name in ('first', 'second', 'third'):
+                    archive.writestr(member_name, b'x')
 
-        with TemporaryDirectory() as directory:
-            for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
-                for (forged_count, limits, limit_fact) in (
-                    (False, {'max_members': 2}, 'max_members=2'),
-                    (True, {'max_members': 2}, 'max_members=2'),
-                    (False, {'max_directory_bytes': 1}, 'max_directory_bytes=1'),
-                ):
-                    contents = bytearray(archive_bytes.getvalue())
+            with TemporaryDirectory() as directory:
+                for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
+                    for (forged_count, limits, limit_fact) in (
+                        (False, {'max_members': 2}, 'max_members=2'),
+                        (True, {'max_members': 2}, 'max_members=2'),
+                        (False, {'max_directory_bytes': 1}, 'max_directory_bytes=1'),
+                    ):
+                        contents = bytearray(archive_bytes.getvalue())
 
-                    if forged_count:
-                        struct.pack_into('<HH', contents, contents.rindex(b'PK\x05\x06') + 8, 1, 1)
+                        if forged_count:
+                            if zip64_limit == 1:
+                                struct.pack_into('<QQ', contents, contents.rindex(b'PK\x06\x06') + 24, 1, 1)
+                            else:
+                                struct.pack_into('<HH', contents, contents.rindex(b'PK\x05\x06') + 8, 1, 1)
 
-                    access = access_type({'upload:chosen': bytes(contents)}, *arguments, **limits)
+                        access = access_type({'upload:chosen': bytes(contents)}, *arguments, **limits)
 
-                    inspection_guard = patch(
-                        'nmr_input.access.ZipFile',
-                        autospec=True,
-                        side_effect=AssertionError('Index was allocated.'),
-                    )
+                        inspection_guard = patch(
+                            'nmr_input.access.ZipFile',
+                            autospec=True,
+                            side_effect=AssertionError('Index was allocated.'),
+                        )
 
-                    with self.subTest(access_type=access_type.__name__, forged_count=forged_count), inspection_guard:
-                        for (operation, argument) in (
-                            (access.members, 'upload:chosen'),
-                            (access.scope, SourceRef('upload:chosen')),
-                            (access.scope, SourceRef('upload:chosen', 'first')),
-                            (access.read, SourceRef('upload:chosen', 'first')),
+                        with (
+                            self.subTest(
+                                access_type=access_type.__name__,
+                                zip64_limit=zip64_limit,
+                                forged_count=forged_count
+                            ),
+                            inspection_guard,
                         ):
-                            with self.assertRaises(InputReadError) as rejection:
-                                operation(argument)
+                            for (operation, argument) in (
+                                (access.members, 'upload:chosen'),
+                                (access.scope, SourceRef('upload:chosen')),
+                                (access.scope, SourceRef('upload:chosen', 'first')),
+                                (access.read, SourceRef('upload:chosen', 'first')),
+                            ):
+                                with self.assertRaises(InputReadError) as rejection:
+                                    operation(argument)
 
-                            self.assertIn(
-                                limit_fact,
-                                render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
-                            )
+                                self.assertIn(
+                                    limit_fact,
+                                    render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
+                                )
 
-                        with self.assertRaises(InputReadError):
-                            with access.scope_reader(SourceRef('upload:chosen')):
-                                self.fail('Oversized index entered the discovery scope.')
+                            with self.assertRaises(InputReadError):
+                                with access.scope_reader(SourceRef('upload:chosen')):
+                                    self.fail('Oversized index entered the discovery scope.')
 
-                        with self.assertRaises(InputReadError):
-                            with access.open(SourceRef('upload:chosen', 'first')):
-                                self.fail('Oversized index exposed a member stream.')
+                            with self.assertRaises(InputReadError):
+                                with access.open(SourceRef('upload:chosen', 'first')):
+                                    self.fail('Oversized index exposed a member stream.')
 
     def test_configured_listing_limit_preserves_exact_member_reads(self):
         archive_bytes = BytesIO()
