@@ -26,6 +26,15 @@ def _default_limits() -> dict[str, int]:
     return tomllib.loads(files('nmr_input').joinpath('defaults.toml').read_text(encoding='utf-8'))['source']
 
 
+def _source_limit(name: str, override: int | None) -> int:
+    limit = _default_limits()[name] if override is None else override
+
+    if (type(limit) is not int) or (limit < 0):
+        raise ValueError(f"Cannot configure source access: {name=} must be a nonnegative integer")
+
+    return limit
+
+
 @dataclass(frozen=True, slots=True)
 class SourceEntry:
     """A source identity and its declared byte length, independent of host paths."""
@@ -138,15 +147,11 @@ class SnapshotAccess:
 
         self.snapshots = snapshots
 
-        defaults = _default_limits()
-        self.max_member_bytes = defaults['max_member_bytes'] if max_member_bytes is None else max_member_bytes
-        self.max_scope_bytes = defaults['max_scope_bytes'] if max_scope_bytes is None else max_scope_bytes
-        self.max_members = defaults['max_members'] if max_members is None else max_members
-        self.max_listing_bytes = defaults['max_listing_bytes'] if max_listing_bytes is None else max_listing_bytes
-
-        self.max_directory_bytes = (
-            defaults['max_directory_bytes'] if max_directory_bytes is None else max_directory_bytes
-        )
+        self.max_member_bytes = _source_limit('max_member_bytes', max_member_bytes)
+        self.max_scope_bytes = _source_limit('max_scope_bytes', max_scope_bytes)
+        self.max_members = _source_limit('max_members', max_members)
+        self.max_listing_bytes = _source_limit('max_listing_bytes', max_listing_bytes)
+        self.max_directory_bytes = _source_limit('max_directory_bytes', max_directory_bytes)
 
     @sensitivity(Sensitivity.INPUT, independent=True)
     def members(self, upload_ref: str) -> tuple[SourceEntry, ...]:
@@ -474,6 +479,7 @@ def _member_entries(upload_ref: str, member_infos: list[ZipInfo], *, max_listing
 
         if entries:
             member_listing_size_bytes += len(b', ')
+
             _require_listing_budget(member_listing_size_bytes, max_listing_bytes)
 
         for fragment in encoder.iterencode({'name': info.filename, 'byte_length': info.file_size}):

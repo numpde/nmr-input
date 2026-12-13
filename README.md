@@ -109,6 +109,8 @@ Both access classes accept `max_member_bytes`, `max_scope_bytes`, `max_members`,
 `max_listing_bytes` and `max_directory_bytes` as explicit overrides. Callers can
 pass values from captured TOML settings or a database without changing the
 library interface.
+Limits must be nonnegative integers. Invalid values are rejected at construction,
+before source inspection. Zero remains available for a deliberately empty budget.
 The entry-count limit includes directory entries and applies before ZIP index
 allocation as well as after indexing, including when an end record understates
 the count. The directory-byte limit bounds raw index metadata, including names,

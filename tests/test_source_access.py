@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import errno
+import inspect
 import json
 import struct
 from io import BytesIO
@@ -18,6 +19,28 @@ from nmr_input.access import ScopeLimitError, SnapshotAccess, SourceAccess, _rea
 
 
 class SourceAccessTests(unittest.TestCase):
+    def test_resource_limits_are_admitted_before_source_inspection(self):
+        limit_names = tuple(name for name in inspect.signature(SnapshotAccess).parameters if name.startswith('max_'))
+
+        with TemporaryDirectory() as directory:
+            for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
+                for limit_name in limit_names:
+                    for invalid_limit in (-1, True, False, 1.5, float('inf'), float('nan'), 'private-value'):
+                        with self.subTest(
+                            access_type=access_type.__name__,
+                            limit_name=limit_name,
+                            invalid_limit=invalid_limit
+                        ):
+                            with self.assertRaisesRegex(ValueError, f'{limit_name}.*nonnegative integer') as rejection:
+                                access_type({}, *arguments, **{limit_name: invalid_limit})
+
+                            self.assertNotIn('private-value', str(rejection.exception))
+
+                    for admitted_limit in (0, 1, 1 << 64):
+                        access = access_type({}, *arguments, **{limit_name: admitted_limit})
+
+                        self.assertEqual(admitted_limit, getattr(access, limit_name))
+
     def test_configured_archive_limits_apply_before_zip_indexing(self):
         archive_bytes = BytesIO()
 
