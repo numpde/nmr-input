@@ -3,3 +3,4 @@ max_member_bytes = 134217728
 max_scope_bytes = 268435456
 max_members = 4096
 max_listing_bytes = 262144
+max_directory_bytes = 4194304

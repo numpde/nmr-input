@@ -105,11 +105,14 @@ member limits and declared length. `SourceAccess` retains its required explicit
 scratch directory and budgeted scientific discovery behavior.
 
 Resource defaults live in `nmr_input/defaults.toml` and are read together once.
-Both access classes accept `max_member_bytes`, `max_scope_bytes`, `max_members`
-and `max_listing_bytes` as explicit overrides. Callers can pass values from their
-captured TOML settings or a database without changing the library interface.
+Both access classes accept `max_member_bytes`, `max_scope_bytes`, `max_members`,
+`max_listing_bytes` and `max_directory_bytes` as explicit overrides. Callers can
+pass values from captured TOML settings or a database without changing the
+library interface.
 The entry-count limit includes directory entries and applies before ZIP index
-allocation as well as after indexing. The listing limit measures UTF-8 JSON
+allocation as well as after indexing, including when an end record understates
+the count. The directory-byte limit bounds raw index metadata, including names,
+extra fields and comments, before decoding. The listing limit measures UTF-8 JSON
 member metadata and does not block an exact known-member read. Consumers retain
 their own limits for the complete encoded response they send over the wire.
 

@@ -18,7 +18,7 @@ from nmr_input.access import ScopeLimitError, SnapshotAccess, SourceAccess, _rea
 
 
 class SourceAccessTests(unittest.TestCase):
-    def test_configured_entry_limit_applies_before_and_after_zip_indexing(self):
+    def test_configured_archive_limits_apply_before_zip_indexing(self):
         archive_bytes = BytesIO()
 
         with ZipFile(archive_bytes, 'w') as archive:
@@ -27,22 +27,22 @@ class SourceAccessTests(unittest.TestCase):
 
         with TemporaryDirectory() as directory:
             for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
-                for forged_count in (False, True):
+                for (forged_count, limits, limit_fact) in (
+                    (False, {'max_members': 2}, 'max_members=2'),
+                    (True, {'max_members': 2}, 'max_members=2'),
+                    (False, {'max_directory_bytes': 1}, 'max_directory_bytes=1'),
+                ):
                     contents = bytearray(archive_bytes.getvalue())
 
                     if forged_count:
                         struct.pack_into('<HH', contents, contents.rindex(b'PK\x05\x06') + 8, 1, 1)
 
-                    access = access_type({'upload:chosen': bytes(contents)}, *arguments, max_members=2)
+                    access = access_type({'upload:chosen': bytes(contents)}, *arguments, **limits)
 
-                    inspection_guard = (
-                        patch.object(ZipFile, 'open', autospec=True, side_effect=AssertionError('Decoder was opened.'))
-                        if forged_count
-                        else patch(
-                            'nmr_input.access.ZipFile',
-                            autospec=True,
-                            side_effect=AssertionError('Index was allocated.'),
-                        )
+                    inspection_guard = patch(
+                        'nmr_input.access.ZipFile',
+                        autospec=True,
+                        side_effect=AssertionError('Index was allocated.'),
                     )
 
                     with self.subTest(access_type=access_type.__name__, forged_count=forged_count), inspection_guard:
@@ -52,19 +52,19 @@ class SourceAccessTests(unittest.TestCase):
                             (access.scope, SourceRef('upload:chosen', 'first')),
                             (access.read, SourceRef('upload:chosen', 'first')),
                         ):
-                            with self.assertRaisesRegex(InputReadError, 'inspection limit') as rejection:
+                            with self.assertRaises(InputReadError) as rejection:
                                 operation(argument)
 
                             self.assertIn(
-                                'max_members=2',
+                                limit_fact,
                                 render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
                             )
 
-                        with self.assertRaisesRegex(InputReadError, 'inspection limit'):
+                        with self.assertRaises(InputReadError):
                             with access.scope_reader(SourceRef('upload:chosen')):
                                 self.fail('Oversized index entered the discovery scope.')
 
-                        with self.assertRaisesRegex(InputReadError, 'inspection limit'):
+                        with self.assertRaises(InputReadError):
                             with access.open(SourceRef('upload:chosen', 'first')):
                                 self.fail('Oversized index exposed a member stream.')
 
@@ -97,7 +97,7 @@ class SourceAccessTests(unittest.TestCase):
 
                     self.assertEqual(b'spectrum', access.read(SourceRef('upload:chosen', 'spectrum.jdx')).contents)
 
-    def test_listing_limit_stops_encoding_before_the_complete_listing_is_allocated(self):
+    def test_listing_limit_stops_encoding_before_entries_are_materialized(self):
         archive_bytes = BytesIO()
 
         with ZipFile(archive_bytes, 'w') as archive:
@@ -107,11 +107,82 @@ class SourceAccessTests(unittest.TestCase):
             yield 'xx'
             raise AssertionError('Encoding continued after the listing budget was exceeded.')
 
-        access = SnapshotAccess({'upload:chosen': archive_bytes.getvalue()}, max_listing_bytes=1)
+        access = SnapshotAccess({'upload:chosen': archive_bytes.getvalue()}, max_listing_bytes=16)
 
-        with patch.object(json.JSONEncoder, 'iterencode', autospec=True, return_value=encoded_fragments()):
+        with (
+            patch.object(json.JSONEncoder, 'iterencode', autospec=True, return_value=encoded_fragments()),
+            patch('nmr_input.access.SourceEntry', side_effect=AssertionError('An oversized entry was materialized.')),
+        ):
             with self.assertRaisesRegex(InputReadError, 'inspection limit'):
                 access.members('upload:chosen')
+
+    def test_listing_budget_matches_complete_utf8_json_for_empty_and_escaped_names(self):
+        for member_names in (
+            (),
+            (
+            'ascii',
+            'λ"\n'
+            '.jdx'
+        )
+        ):
+            archive_bytes = BytesIO()
+
+            with ZipFile(archive_bytes, 'w') as archive:
+                archive.writestr('folder/', b'')
+
+                for member_name in member_names:
+                    archive.writestr(member_name, b'x')
+
+            listing = {'members': [{'name': name, 'byte_length': 1} for name in member_names]}
+            listing_bytes = len(json.dumps(listing, ensure_ascii=False).encode('utf-8'))
+
+            with self.subTest(member_names=member_names):
+                admitted = SnapshotAccess({'input': archive_bytes.getvalue()}, max_listing_bytes=listing_bytes)
+
+                self.assertEqual(member_names, tuple(entry.source.member for entry in admitted.members('input')))
+                refused = SnapshotAccess({'input': archive_bytes.getvalue()}, max_listing_bytes=listing_bytes - 1)
+
+                with self.assertRaises(InputReadError):
+                    refused.members('input')
+
+    def test_listing_overflow_stops_before_encoding_another_member(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, 'w') as archive:
+            archive.writestr('first', b'x')
+            archive.writestr('second', b'x')
+
+        first_listing = {'members': [{'name': 'first', 'byte_length': 1}]}
+        limit = len(json.dumps(first_listing).encode('utf-8'))
+        access = SnapshotAccess({'input': archive_bytes.getvalue()}, max_listing_bytes=limit)
+        iterencode = json.JSONEncoder.iterencode
+
+        def encode_first(encoder, member):
+            if member['name'] != 'first':
+                raise AssertionError('Encoding began after the listing budget was exceeded.')
+
+            return iterencode(encoder, member)
+
+        with patch.object(json.JSONEncoder, 'iterencode', autospec=True, side_effect=encode_first):
+            with self.assertRaises(InputReadError):
+                access.members('input')
+
+    def test_directory_preflight_preserves_zip64_comments_and_prepended_archives(self):
+        for zip64_limit in (1, 2**31 - 1):
+            for prefix in (b'', b'prepended transport data'):
+                archive_bytes = BytesIO(prefix)
+
+                with patch('zipfile.ZIP64_LIMIT', zip64_limit):
+                    with ZipFile(archive_bytes, 'a') as archive:
+                        archive.comment = b'archive comment'
+
+                        archive.writestr('spectrum.jdx', b'spectrum')
+
+                access = SnapshotAccess({'input': archive_bytes.getvalue()})
+
+                with self.subTest(zip64_limit=zip64_limit, prepended=bool(prefix)):
+                    self.assertEqual('spectrum.jdx', access.members('input')[0].source.member)
+                    self.assertEqual(b'spectrum', access.read(SourceRef('input', 'spectrum.jdx')).contents)
 
     def test_overflow_probe_reads_only_one_byte_past_the_selected_budget(self):
         archive_bytes = BytesIO()

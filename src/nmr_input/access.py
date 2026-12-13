@@ -12,6 +12,7 @@ from pathlib import Path
 import stat
 import struct
 import tomllib
+import zipfile
 from zipfile import BadZipFile, ZipExtFile, ZipFile, ZipInfo, is_zipfile
 import zlib
 from nmr_diagnostics import Sensitivity, sensitivity
@@ -130,6 +131,7 @@ class SnapshotAccess:
         max_scope_bytes: int | None = None,
         max_members: int | None = None,
         max_listing_bytes: int | None = None,
+        max_directory_bytes: int | None = None,
     ):
         if any((type(contents) is not bytes) for contents in snapshots.values()):
             raise TypeError("Cannot create source access: every snapshot must contain immutable bytes")
@@ -142,6 +144,10 @@ class SnapshotAccess:
         self.max_members = defaults['max_members'] if max_members is None else max_members
         self.max_listing_bytes = defaults['max_listing_bytes'] if max_listing_bytes is None else max_listing_bytes
 
+        self.max_directory_bytes = (
+            defaults['max_directory_bytes'] if max_directory_bytes is None else max_directory_bytes
+        )
+
     @sensitivity(Sensitivity.INPUT, independent=True)
     def members(self, upload_ref: str) -> tuple[SourceEntry, ...]:
         """List ZIP metadata without spending an expanded-byte discovery budget."""
@@ -150,9 +156,7 @@ class SnapshotAccess:
             member_infos = archive.infolist()
 
             _member_index(member_infos)
-            entries = _member_entries(upload_ref, member_infos)
-
-        _require_listing_budget(entries, max_listing_bytes=self.max_listing_bytes)
+            entries = _member_entries(upload_ref, member_infos, max_listing_bytes=self.max_listing_bytes)
 
         return entries
 
@@ -208,14 +212,12 @@ class SnapshotAccess:
 
             return (SourceEntry(source, member_info.file_size),)
 
-        entries = _member_entries(source.upload_ref, member_infos)
+        entries = _member_entries(source.upload_ref, member_infos, max_listing_bytes=self.max_listing_bytes)
 
         if sum(entry.byte_length for entry in entries) > self.max_scope_bytes:
             inspection_budget = self.max_scope_bytes
 
             raise InputReadError(t"Cannot inspect this ZIP: its members exceed {inspection_budget=} bytes.")
-
-        _require_listing_budget(entries, max_listing_bytes=self.max_listing_bytes)
 
         return entries
 
@@ -311,11 +313,10 @@ class SnapshotAccess:
 
     @contextmanager
     def _archive(self, contents: bytes):
-        self._preflight_archive(contents)
-
         try:
+            self._preflight_archive(contents)
             archive = ZipFile(BytesIO(contents))
-        except (BadZipFile, UnicodeDecodeError, NotImplementedError) as error:
+        except (BadZipFile, UnicodeDecodeError, NotImplementedError, OSError) as error:
             raise InputReadError(
                 "Cannot inspect archive members: the selected Upload is not a readable ZIP or uses an unsupported ZIP version"
             ) from error
@@ -329,47 +330,72 @@ class SnapshotAccess:
             yield archive
 
     def _preflight_archive(self, contents: bytes) -> None:
-        """Reject excessive entry counts before Python loads the central directory."""
+        """Bound actual directory records and bytes before ZipFile allocates its index."""
 
         with BytesIO(contents) as stream:
-            stream.seek(0, 2)
-            size = stream.tell()
+            # This package supports Python 3.14 only. Reuse its ZIP64 and
+            # prepended-data handling instead of maintaining another EOCD parser.
+            end_record = zipfile._EndRecData(stream)
 
-            stream.seek(max(0, size - 65_557))
-            tail = stream.read()
-            eocd = tail.rfind(b"PK\x05\x06")
-
-            if (eocd < 0) or ((len(tail) - eocd) < 22):
+            if end_record is None:
                 return
 
-            (disk, central_disk, disk_entries, total_entries) = struct.unpack_from("<4H", tail, eocd + 4)
-
-            if disk or central_disk or (disk_entries != total_entries):
+            if (
+                (end_record[zipfile._ECD_DISK_NUMBER]) or
+                (end_record[zipfile._ECD_DISK_START]) or
+                (end_record[zipfile._ECD_ENTRIES_THIS_DISK] != end_record[zipfile._ECD_ENTRIES_TOTAL])
+            ):
                 raise InputReadError("Cannot inspect this ZIP: multi-disk archives are unsupported")
 
-            if total_entries == 0xFFFF:
-                locator = tail.rfind(b"PK\x06\x07", 0, eocd)
-
-                if (locator < 0) or ((len(tail) - locator) < 20):
-                    raise InputReadError("Cannot inspect this ZIP: its ZIP64 entry count is unavailable")
-
-                (zip64_disk, zip64_offset, total_disks) = struct.unpack_from("<IQI", tail, locator + 4)
-
-                if zip64_disk or (total_disks != 1):
-                    raise InputReadError("Cannot inspect this ZIP: multi-disk archives are unsupported")
-
-                stream.seek(zip64_offset)
-                record = stream.read(56)
-
-                if (len(record) < 56) or not record.startswith(b"PK\x06\x06"):
-                    raise InputReadError("Cannot inspect this ZIP: its ZIP64 entry count is unavailable")
-
-                total_entries = struct.unpack_from("<Q", record, 32)[0]
-
-            if not (total_entries <= self.max_members):
+            if end_record[zipfile._ECD_ENTRIES_TOTAL] > self.max_members:
                 max_members = self.max_members
 
                 raise InputReadError(t'Cannot inspect this ZIP: its declared member count exceeds the inspection limit. {max_members=}.')
+
+            directory_bytes = end_record[zipfile._ECD_SIZE]
+
+            if directory_bytes > self.max_directory_bytes:
+                max_directory_bytes = self.max_directory_bytes
+
+                raise InputReadError(t'Cannot inspect this ZIP: its directory exceeds the index budget. {directory_bytes=}, {max_directory_bytes=}.')
+
+            directory_end = end_record[zipfile._ECD_LOCATION]
+            directory_start = directory_end - directory_bytes
+
+            if directory_start < 0:
+                raise BadZipFile('Bad offset for central directory')
+
+            stream.seek(directory_start)
+            actual_members = 0
+
+            while stream.tell() < directory_end:
+                header = stream.read(zipfile.sizeCentralDir)
+
+                if (len(header) != zipfile.sizeCentralDir) or not header.startswith(zipfile.stringCentralDir):
+                    raise BadZipFile('Truncated or malformed central directory')
+
+                actual_members += 1
+
+                if actual_members > self.max_members:
+                    max_members = self.max_members
+
+                    raise InputReadError(t'Cannot inspect this ZIP: its actual member count exceeds the inspection limit. {actual_members=}, {max_members=}.')
+
+                fields = struct.unpack(zipfile.structCentralDir, header)
+
+                next_header = stream.tell() + sum(
+                    fields[index]
+                    for index in (
+                        zipfile._CD_FILENAME_LENGTH,
+                        zipfile._CD_EXTRA_FIELD_LENGTH,
+                        zipfile._CD_COMMENT_LENGTH,
+                    )
+                )
+
+                if next_header > directory_end:
+                    raise BadZipFile('Truncated central directory')
+
+                stream.seek(next_header)
 
     def _member(self, archive: ZipFile, zip_member_name: str) -> ZipInfo:
         return self._indexed_member(_member_index(archive.infolist()), zip_member_name)
@@ -421,6 +447,7 @@ class SourceAccess(SnapshotAccess):
         max_scope_bytes: int | None = None,
         max_members: int | None = None,
         max_listing_bytes: int | None = None,
+        max_directory_bytes: int | None = None,
     ):
         super().__init__(
             snapshots,
@@ -428,38 +455,43 @@ class SourceAccess(SnapshotAccess):
             max_scope_bytes=max_scope_bytes,
             max_members=max_members,
             max_listing_bytes=max_listing_bytes,
+            max_directory_bytes=max_directory_bytes,
         )
 
         self.directory = directory
 
 
-def _member_entries(upload_ref: str, member_infos: list[ZipInfo]) -> tuple[SourceEntry, ...]:
-    # repo-check: allow-tuple-generator -- Reuse one immutable inventory for byte limits and the member listing.
-    return tuple(
-        SourceEntry(SourceRef(upload_ref, info.filename), info.file_size)
-        for info in member_infos
-        if not info.is_dir()
-    )
+def _member_entries(upload_ref: str, member_infos: list[ZipInfo], *, max_listing_bytes: int) -> tuple[SourceEntry, ...]:
+    entries = []
+    encoder = json.JSONEncoder(ensure_ascii=False)
+    member_listing_size_bytes = len(b'{"members": []}')
+
+    _require_listing_budget(member_listing_size_bytes, max_listing_bytes)
+
+    for info in member_infos:
+        if info.is_dir():
+            continue
+
+        if entries:
+            member_listing_size_bytes += len(b', ')
+            _require_listing_budget(member_listing_size_bytes, max_listing_bytes)
+
+        for fragment in encoder.iterencode({'name': info.filename, 'byte_length': info.file_size}):
+            member_listing_size_bytes += len(fragment.encode('utf-8'))
+
+            _require_listing_budget(member_listing_size_bytes, max_listing_bytes)
+
+        entries.append(SourceEntry(SourceRef(upload_ref, info.filename), info.file_size))
+
+    return tuple(entries)
 
 
-def _require_listing_budget(entries: tuple[SourceEntry, ...], *, max_listing_bytes: int) -> None:
-    member_listing = {
-        "members": [
-            {"name": entry.source.member, "byte_length": entry.byte_length}
-            for entry in entries
-        ],
-    }
-
-    member_listing_size_bytes = 0
-
-    for fragment in json.JSONEncoder(ensure_ascii=False).iterencode(member_listing):
-        member_listing_size_bytes += len(fragment.encode('utf-8'))
-
-        if not (member_listing_size_bytes <= max_listing_bytes):
-            raise InputReadError(
-                t'Cannot inspect this ZIP: its member listing exceeds the inspection limit. {max_listing_bytes=}. '
-                t'An exact member can still be inspected if known.'
-            )
+def _require_listing_budget(member_listing_size_bytes: int, max_listing_bytes: int) -> None:
+    if member_listing_size_bytes > max_listing_bytes:
+        raise InputReadError(
+            t'Cannot inspect this ZIP: its member listing exceeds the inspection limit. {max_listing_bytes=}. '
+            t'An exact member can still be inspected if known.'
+        )
 
 
 def _require_member_length(result: ReadSource, member_info: ZipInfo) -> None:
