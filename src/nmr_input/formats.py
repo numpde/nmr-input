@@ -300,7 +300,7 @@ def _discover_nmrium(
                 metadata = {
                     "dimension": dimension,
                     "nucleus": _normalized_nucleus(info.get("nucleus")),
-                    "points": len(_numeric_sequence(spectrum_data["x"])),
+                    "points": len(spectrum_data["x"]),
                 }
 
                 frequency = info.get("originFrequency", info.get("baseFrequency"))
@@ -806,23 +806,7 @@ def _process_bruker_fid(data: bytes, parameters: bytes):
     return process_complex_fid(decoded[0::2], decoded[1::2], sweep_ppm, frequency, center_ppm)
 
 def _varian_fid_metadata(contents: bytes) -> dict | None:
-    try:
-        text = contents.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
-
-    values = {}
-    lines = text.splitlines()
-    index = 0
-
-    while (index + 1) < len(lines):
-        header = lines[index].split()
-
-        if (len(header) >= 3) and lines[index + 1].startswith("1 "):
-            values[header[0]] = lines[index + 1][2:].strip().strip('"')
-            index += 3
-        else:
-            index += 1
+    values = _varian_parameters(contents)
 
     try:
         points = int(values["np"]) // 2
@@ -1097,12 +1081,6 @@ def _nmrium_dense_data(data: object) -> bool:
     real = _numeric_sequence(data.get("re"))
 
     return (len(x) >= 2) and (len(x) == len(real))
-
-def safe_text(value: str, limit: int = 120) -> str:
-    """Bound a scientific display label and remove line-forging controls."""
-    printable = "".join((character if character.isprintable() else "�") for character in value)
-
-    return printable if len(printable) <= limit else printable[:limit - 1] + "…"
 
 def _normalized_nucleus(value: object):
     if (type(value) is not str) or not value.strip():
