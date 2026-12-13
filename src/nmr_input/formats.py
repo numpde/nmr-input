@@ -22,11 +22,13 @@ from nmr_input.source import DecodedSpectrum, SourceSpectrum
 
 _LABEL = re.compile(r"^##([^=]+)=(.*)$")
 
+
 @dataclass(frozen=True, slots=True)
 class RepresentationComponent:
     role: str
     source: SourceRef
     digest: str
+
 
 @dataclass(frozen=True, slots=True)
 class DiscoveredRepresentation:
@@ -44,6 +46,7 @@ class CompanionReads:
 
     reads: tuple[ReadSource, ...]
     issues: tuple[InspectionIssue, ...]
+
 
 def read_declared_companions(reader: ScopeReader, selected: ReadSource) -> CompanionReads:
     """Read only same-dataset names established by the selected format."""
@@ -75,13 +78,24 @@ def read_declared_companions(reader: ScopeReader, selected: ReadSource) -> Compa
 
         if type(spectra) is list:
             for spectrum in spectra:
-                selector = spectrum.get("selector") if (type(spectrum) is dict) and (type(spectrum.get("selector")) is dict) else {}
+                selector = (
+                    spectrum.get("selector")
+                    if (type(spectrum) is dict) and (type(spectrum.get("selector")) is dict)
+                    else {}
+                )
+
                 files = selector.get("files")
                 root = selector.get("root")
 
-                if ((path.name == "state.json") and (type(root) is str) and root
-                        and (type(files) is list) and (len(files) == 1)
-                        and (type(files[0]) is str) and files[0]):
+                if (
+                    (path.name == "state.json") and
+                    (type(root) is str) and
+                    (root) and
+                    (type(files) is list) and
+                    (len(files) == 1) and
+                    (type(files[0]) is str) and
+                    (files[0])
+                ):
                     names.append(str(path.parent / "data" / root / files[0]))
 
     try:
@@ -105,10 +119,11 @@ def read_declared_companions(reader: ScopeReader, selected: ReadSource) -> Compa
         except InputReadError as error:
             issues.append(InspectionIssue(source, error))
 
-    if any(companion.source.member in metadata_alternatives for companion in companions):
+    if any((companion.source.member in metadata_alternatives) for companion in companions):
         issues = [issue for issue in issues if issue.source.member not in metadata_alternatives]
 
     return CompanionReads(tuple(companions), tuple(issues))
+
 
 def discover_representations(
     access: SourceAccess,
@@ -142,6 +157,7 @@ def discover_representations(
 
     return (discovered, issues + annotation_issues)
 
+
 def _discover_standalone(access: SourceAccess, read: ReadSource):
     blocks = _jcamp_blocks(read.contents)
 
@@ -171,15 +187,18 @@ def _discover_standalone(access: SourceAccess, read: ReadSource):
         data_type = _label(labels, "DATATYPE").replace(" ", "").upper()
         block_id = _label(labels, "BLOCKID") or str(index)
         key = f"{read.source.upload_ref}\0{read.source.member}\0jcamp\0{index}"  # machine-string: Selection keys use NUL-separated source and block identities; debug labels would change issued IDs.
-        locator = f"jcamp:{index}"  # machine-string: The JCAMP decoder parses the block index after this locator prefix.
+
+        locator = (
+            f"jcamp:{index}"  # machine-string: The JCAMP decoder parses the block index after this locator prefix.
+        )
+
         block_keys[block_id] = key
         component = RepresentationComponent("data", read.source, read.digest)
 
         if "PEAKTABLE" in data_type:
             points = _integer_label(labels, "NPOINTS")
 
-            metadata = {"nucleus": _nucleus(labels), "peaks": points,
-                        "columns": ["shift", "height", "width"]}
+            metadata = {"nucleus": _nucleus(labels), "peaks": points, "columns": ["shift", "height", "width"]}
 
             cross = _cross_reference(labels)
 
@@ -196,6 +215,7 @@ def _discover_standalone(access: SourceAccess, read: ReadSource):
 
                     path.write_bytes(block)
                     from nmr_input.fid import process_jcamp_fid
+
                     process_jcamp_fid(path)
             except SpectrumReadError as error:
                 issues.append(InspectionIssue(read.source, error))
@@ -234,12 +254,19 @@ def _discover_standalone(access: SourceAccess, read: ReadSource):
                 related[key].append(target)
 
         discovered = [
-            DiscoveredRepresentation(item.key, item.locator, item.kind, item.components, item.metadata,
-                        tuple(related.get(item.key, ())))
+            DiscoveredRepresentation(
+                item.key,
+                item.locator,
+                item.kind,
+                item.components,
+                item.metadata,
+                tuple(related.get(item.key, ()))
+            )
             for item in discovered
         ]
 
     return (discovered, issues)
+
 
 def _discover_nmrium(
     access: SourceAccess,
@@ -260,23 +287,29 @@ def _discover_nmrium(
         spectra = data_section.get("spectra") if type(data_section) is dict else None
 
         if type(spectra) is not list:
-            issues.append(InspectionIssue(read.source,
-                "Cannot inspect this NMRium state: its spectrum inventory is malformed or missing"))
+            issues.append(
+                InspectionIssue(
+                    read.source,
+                    "Cannot inspect this NMRium state: its spectrum inventory is malformed or missing"
+                )
+            )
 
             continue
 
         declared_sources = data_section.get("sources", [])
 
         if type(declared_sources) is not list:
-            issues.append(InspectionIssue(read.source,
-                "Cannot inspect this NMRium state: its source inventory is malformed"))
+            issues.append(
+                InspectionIssue(read.source, "Cannot inspect this NMRium state: its source inventory is malformed")
+            )
 
             continue
 
         for (index, spectrum) in enumerate(spectra):
             if type(spectrum) is not dict:
-                issues.append(InspectionIssue(read.source,
-                    "Cannot inspect this NMRium state: a spectrum entry is malformed"))
+                issues.append(
+                    InspectionIssue(read.source, "Cannot inspect this NMRium state: a spectrum entry is malformed")
+                )
 
                 continue
 
@@ -292,8 +325,12 @@ def _discover_nmrium(
                     dimension = int(dimension)
 
                 if (dimension is not None) and ((type(dimension) is not int) or (dimension < 1)):
-                    issues.append(InspectionIssue(read.source,
-                        t"Cannot establish this NMRium spectrum's dimensionality: {dimension=} must be a positive integer."))
+                    issues.append(
+                        InspectionIssue(
+                            read.source,
+                            t"Cannot establish this NMRium spectrum's dimensionality: {dimension=} must be a positive integer.",
+                        )
+                    )
 
                     dimension = None
 
@@ -314,8 +351,12 @@ def _discover_nmrium(
                     if (frequency is not None) and np.isfinite(frequency) and (frequency > 0):
                         metadata["frequency_mhz"] = frequency
             elif (type(spectrum_data) is dict) and ({"x", "re"} & set(spectrum_data)):
-                issues.append(InspectionIssue(read.source,
-                    "Cannot inspect this NMRium state: dense spectrum arrays are malformed or have different lengths"))
+                issues.append(
+                    InspectionIssue(
+                        read.source,
+                        "Cannot inspect this NMRium state: dense spectrum arrays are malformed or have different lengths",
+                    )
+                )
 
                 continue
             else:
@@ -325,9 +366,15 @@ def _discover_nmrium(
                 relative = files[0] if (type(files) is list) and (len(files) == 1) and (type(files[0]) is str) else None
                 state_path = PurePosixPath(read.source.member) if read.source.member is not None else None
 
-                member = (str(state_path.parent / "data" / root / relative)
-                          if (state_path is not None) and (state_path.name == "state.json")
-                          and (type(root) is str) and root and relative else None)
+                member = (
+                    str(state_path.parent / "data" / root / relative)
+                    if (state_path is not None) and
+                    (state_path.name == "state.json") and
+                    (type(root) is str) and
+                    (root) and
+                    (relative)
+                    else None
+                )
 
                 resource = by_member.get(member) if member else None
 
@@ -337,8 +384,12 @@ def _discover_nmrium(
                     if (member is not None) and (failed_source in failed_companions):
                         issues.append(failed_companions[failed_source])
                     else:
-                        issues.append(InspectionIssue(read.source,
-                            t"Cannot inspect this NMRium state: unavailable resource {relative=}."))
+                        issues.append(
+                            InspectionIssue(
+                                read.source,
+                                t"Cannot inspect this NMRium state: unavailable resource {relative=}."
+                            )
+                        )
 
                     continue
 
@@ -365,6 +416,7 @@ def _discover_nmrium(
 
     return (discovered, issues)
 
+
 def _discover_bruker(
     access: SourceAccess,
     reads: list[ReadSource],
@@ -388,16 +440,24 @@ def _discover_bruker(
             if failed_source in failed_companions:
                 issues.append(failed_companions[failed_source])
             else:
-                issues.append(InspectionIssue(data.source,
-                    "Cannot inspect this processed Bruker data: the matching procs companion is unavailable"))
+                issues.append(
+                    InspectionIssue(
+                        data.source,
+                        "Cannot inspect this processed Bruker data: the matching procs companion is unavailable",
+                    )
+                )
 
             continue
 
         metadata = _bruker_metadata(parameters.contents)
 
         if metadata is None:
-            issues.append(InspectionIssue(parameters.source,
-                "Cannot inspect this processed Bruker data: procs is malformed or incomplete"))
+            issues.append(
+                InspectionIssue(
+                    parameters.source,
+                    "Cannot inspect this processed Bruker data: procs is malformed or incomplete"
+                )
+            )
 
             continue
 
@@ -424,6 +484,7 @@ def _discover_bruker(
 
     return (discovered, issues)
 
+
 def _discover_vendor_fids(
     reads: list[ReadSource],
     failed_companions: dict[SourceRef, InspectionIssue],
@@ -446,60 +507,88 @@ def _discover_vendor_fids(
             metadata = _bruker_fid_metadata(bruker.contents)
 
             if metadata is None:
-                issues.append(InspectionIssue(bruker.source,
-                    "Cannot inspect this Bruker dataset: acqus is malformed or incomplete"))
+                issues.append(
+                    InspectionIssue(
+                        bruker.source,
+                        "Cannot inspect this Bruker dataset: acqus is malformed or incomplete"
+                    )
+                )
 
                 continue
 
             if not metadata.pop("processing_supported"):
-                issues.append(InspectionIssue(bruker.source,
-                    "Cannot inspect this Bruker FID: its digital-filter profile is unsupported"))
+                issues.append(
+                    InspectionIssue(
+                        bruker.source,
+                        "Cannot inspect this Bruker FID: its digital-filter profile is unsupported"
+                    )
+                )
 
                 continue
 
             if not _bruker_fid_size_valid(data.contents, bruker.contents):
-                issues.append(InspectionIssue(data.source,
-                    "Cannot inspect this Bruker dataset: incomplete FID data"))
+                issues.append(InspectionIssue(data.source, "Cannot inspect this Bruker dataset: incomplete FID data"))
 
                 continue
 
-            components = (RepresentationComponent("data", data.source, data.digest),
-                          RepresentationComponent("parameters", bruker.source, bruker.digest))
+            components = (
+                RepresentationComponent("data", data.source, data.digest),
+                RepresentationComponent("parameters", bruker.source, bruker.digest),
+            )
 
-            discovered.append(DiscoveredRepresentation(
-                f"{data.source.upload_ref}\0bruker-fid\0{parent}",  # machine-string: Selection keys separate Upload and FID dataset-path identities with NUL bytes.
-                "bruker:fid", "fid", components, metadata,
-            ))
+            discovered.append(
+                DiscoveredRepresentation(
+                    f"{data.source.upload_ref}\0bruker-fid\0{parent}",  # machine-string: Selection keys separate Upload and FID dataset-path identities with NUL bytes.
+                    "bruker:fid",
+                    "fid",
+                    components,
+                    metadata,
+                )
+            )
         elif varian is not None:
             metadata = _varian_fid_metadata(varian.contents)
 
             if metadata is None:
-                issues.append(InspectionIssue(varian.source,
-                    "Cannot inspect this Varian dataset: procpar is malformed or incomplete"))
+                issues.append(
+                    InspectionIssue(
+                        varian.source,
+                        "Cannot inspect this Varian dataset: procpar is malformed or incomplete"
+                    )
+                )
 
                 continue
 
             if not metadata.pop("processing_supported"):
-                issues.append(InspectionIssue(varian.source,
-                    "Cannot inspect this Varian FID: its chemical-shift reference profile is unsupported"))
+                issues.append(
+                    InspectionIssue(
+                        varian.source,
+                        "Cannot inspect this Varian FID: its chemical-shift reference profile is unsupported",
+                    )
+                )
 
                 continue
 
             expected = 60 + metadata["points"] * 8
 
             if len(data.contents) < expected:
-                issues.append(InspectionIssue(data.source,
-                    "Cannot inspect this Varian dataset: incomplete FID data"))
+                issues.append(InspectionIssue(data.source, "Cannot inspect this Varian dataset: incomplete FID data"))
 
                 continue
 
-            components = (RepresentationComponent("data", data.source, data.digest),
-                          RepresentationComponent("parameters", varian.source, varian.digest))
+            components = (
+                RepresentationComponent("data", data.source, data.digest),
+                RepresentationComponent("parameters", varian.source, varian.digest),
+            )
 
-            discovered.append(DiscoveredRepresentation(
-                f"{data.source.upload_ref}\0varian-fid\0{parent}",  # machine-string: Selection keys separate Upload and FID dataset-path identities with NUL bytes.
-                "varian:fid", "fid", components, metadata,
-            ))
+            discovered.append(
+                DiscoveredRepresentation(
+                    f"{data.source.upload_ref}\0varian-fid\0{parent}",  # machine-string: Selection keys separate Upload and FID dataset-path identities with NUL bytes.
+                    "varian:fid",
+                    "fid",
+                    components,
+                    metadata,
+                )
+            )
         else:
             for companion_name in ("acqus", "procpar"):
                 failed_source = SourceRef(data.source.upload_ref, str(path.with_name(companion_name)))
@@ -509,8 +598,14 @@ def _discover_vendor_fids(
 
     return (discovered, issues)
 
-def decode_representation(directory: Path, representation: DiscoveredRepresentation,
-                          current: tuple[ReadSource, ...], *, processing: str) -> DecodedSpectrum:
+
+def decode_representation(
+    directory: Path,
+    representation: DiscoveredRepresentation,
+    current: tuple[ReadSource, ...],
+    *,
+    processing: str
+) -> DecodedSpectrum:
     """Decode verified source bytes with the explicitly selected processing."""
     locator = representation.locator
     kind = representation.kind
@@ -538,7 +633,9 @@ def decode_representation(directory: Path, representation: DiscoveredRepresentat
         try:
             block = blocks[block_index]
         except IndexError as error:
-            raise InputReadError("Cannot execute this representation: its JCAMP block is no longer available") from error
+            raise InputReadError(
+                "Cannot execute this representation: its JCAMP block is no longer available"
+            ) from error
 
         with TemporaryDirectory(dir=directory, prefix="jcamp-") as scratch:
             path = Path(scratch) / "spectrum.jdx"
@@ -547,6 +644,7 @@ def decode_representation(directory: Path, representation: DiscoveredRepresentat
 
             if kind == "fid":
                 from nmr_input.fid import process_jcamp_fid
+
                 (spectrum, magnitude) = process_jcamp_fid(path)
                 from_fid = True
             else:
@@ -592,6 +690,7 @@ def decode_representation(directory: Path, representation: DiscoveredRepresentat
 
     return DecodedSpectrum(spectrum, from_fid, magnitude)
 
+
 def _jcamp_blocks(contents: bytes) -> list[bytes]:
     try:
         text = contents.decode("utf-8")
@@ -621,8 +720,10 @@ def _jcamp_blocks(contents: bytes) -> list[bytes]:
 
     return blocks
 
+
 def _canonical_label(label: str) -> str:
     return re.sub(r"[\s\-_/._]", "", label).upper()
+
 
 def _jcamp_labels(block: bytes) -> dict[str, str]:
     try:
@@ -640,14 +741,17 @@ def _jcamp_labels(block: bytes) -> dict[str, str]:
 
     return labels
 
+
 def _label(labels: dict[str, str], name: str) -> str:
     return labels.get(_canonical_label(name), "")
+
 
 def _integer_label(labels: dict[str, str], name: str) -> int:
     try:
         return int(_label(labels, name).split(",", 1)[0].strip())
     except ValueError:
         return 0
+
 
 def _nucleus(labels: dict[str, str]):
     value = _label(labels, "OBSERVENUCLEUS") or _label(labels, "NUCLEUS")
@@ -658,6 +762,7 @@ def _nucleus(labels: dict[str, str]):
     nuclei = [item.replace("^", "").strip() for item in value.split(",") if item.strip()]
 
     return nuclei[0] if len(nuclei) == 1 else nuclei
+
 
 def _jcamp_metadata(labels: dict[str, str]) -> dict:
     dimension = _integer_label(labels, "NUMDIM") or 1
@@ -680,10 +785,12 @@ def _jcamp_metadata(labels: dict[str, str]) -> dict:
 
     return metadata
 
+
 def _cross_reference(labels: dict[str, str]) -> str:
     match = re.search(r"BLOCK_ID\s*=\s*([^,;\s]+)", _label(labels, "CROSSREFERENCE"), re.IGNORECASE)
 
     return match.group(1) if match is not None else ""
+
 
 def _bruker_metadata(contents: bytes) -> dict | None:
     try:
@@ -707,16 +814,26 @@ def _bruker_metadata(contents: bytes) -> dict | None:
     (data_type_valid, data_type) = _optional_integer_label(labels, "$DTYPP")
     (scale_valid, _) = _optional_float_label(labels, "$NC_proc")
 
-    if ((not text) or (dimension < 1) or (points < 2)
-            or not all(np.isfinite(value) for value in (frequency, sweep_hz, offset))
-            or (frequency <= 0) or (sweep_hz <= 0)
-            or (not byte_order_valid) or (byte_order not in {None, 0, 1})
-            or (not data_type_valid) or (data_type not in {None, 0, 2})
-            or (not scale_valid)):
+    if (
+        (not text) or
+        (dimension < 1) or
+        (points < 2) or
+        not all(
+            np.isfinite(value)
+            for value in (frequency, sweep_hz, offset)
+        ) or
+        (frequency <= 0) or
+        (sweep_hz <= 0) or
+        (not byte_order_valid) or
+        (byte_order not in {None, 0, 1}) or
+        (not data_type_valid) or
+        (data_type not in {None, 0, 2}) or
+        (not scale_valid)
+    ):
         return None
 
-    return {"dimension": dimension, "nucleus": nucleus or None,
-            "points": points, "frequency_mhz": frequency}
+    return {"dimension": dimension, "nucleus": nucleus or None, "points": points, "frequency_mhz": frequency}
+
 
 def _optional_integer_label(labels: dict[str, str], name: str) -> tuple[bool, int | None]:
     value = _label(labels, name)
@@ -728,6 +845,7 @@ def _optional_integer_label(labels: dict[str, str], name: str) -> tuple[bool, in
         return (True, int(value))
     except ValueError:
         return (False, None)
+
 
 def _optional_float_label(labels: dict[str, str], name: str) -> tuple[bool, float | None]:
     value = _label(labels, name)
@@ -741,6 +859,7 @@ def _optional_float_label(labels: dict[str, str], name: str) -> tuple[bool, floa
         return (False, None)
 
     return (True, number) if np.isfinite(number) else (False, None)
+
 
 def _bruker_fid_metadata(contents: bytes) -> dict | None:
     labels = _jcamp_labels(contents)
@@ -757,15 +876,27 @@ def _bruker_fid_metadata(contents: bytes) -> dict | None:
 
     nucleus = _label(labels, "$NUC1").strip("<> ").replace("H1", "1H")
 
-    if ((points < 2) or not all(np.isfinite(value) for value in
-                              (frequency, sweep, center, group_delay))
-            or (frequency <= 0) or (sweep <= 0)):
+    if (
+        (points < 2) or
+        not all(
+            np.isfinite(value)
+            for value in (frequency, sweep, center, group_delay)
+        ) or
+        (frequency <= 0) or
+        (sweep <= 0)
+    ):
         return None
 
-    return {"dimension": dimension, "nucleus": nucleus or None,
-            "points": points, "frequency_mhz": frequency,
-            "ppm_from": center - sweep / 2, "ppm_to": center + sweep / 2,
-            "processing_supported": group_delay == 0}
+    return {
+        "dimension": dimension,
+        "nucleus": nucleus or None,
+        "points": points,
+        "frequency_mhz": frequency,
+        "ppm_from": center - sweep / 2,
+        "ppm_to": center + sweep / 2,
+        "processing_supported": group_delay == 0,
+    }
+
 
 def _bruker_fid_size_valid(data: bytes, parameters: bytes) -> bool:
     labels = _jcamp_labels(parameters)
@@ -777,6 +908,7 @@ def _bruker_fid_size_valid(data: bytes, parameters: bytes) -> bool:
         return False
 
     return (values >= 4) and (len(data) >= (values * bytes_per_value))
+
 
 def _process_bruker_fid(data: bytes, parameters: bytes):
     from nmr_input.errors import SpectrumReadError
@@ -792,11 +924,11 @@ def _process_bruker_fid(data: bytes, parameters: bytes):
         frequency = float(_label(labels, "$SFO1"))
         center_ppm = float(_label(labels, "$O1")) / frequency
 
-        dtype = {(0, 0): "<i4", (0, 1): ">i4", (2, 0): "<f8", (2, 1): ">f8"}[
-            (dtype_code, byte_order)
-        ]
+        dtype = {(0, 0): "<i4", (0, 1): ">i4", (2, 0): "<f8", (2, 1): ">f8"}[(dtype_code, byte_order)]
     except (KeyError, ValueError, ZeroDivisionError) as error:
-        raise SpectrumReadError("Cannot process this Bruker FID because its acquisition parameters are unsupported or incomplete") from error
+        raise SpectrumReadError(
+            "Cannot process this Bruker FID because its acquisition parameters are unsupported or incomplete"
+        ) from error
 
     if (values < 4) or (values % 2) or (len(data) < (values * np.dtype(dtype).itemsize)):
         raise SpectrumReadError("Cannot process this Bruker FID because its complex trace is incomplete")
@@ -804,6 +936,7 @@ def _process_bruker_fid(data: bytes, parameters: bytes):
     decoded = np.frombuffer(data, dtype=dtype, count=values).astype(np.float64)
 
     return process_complex_fid(decoded[0::2], decoded[1::2], sweep_ppm, frequency, center_ppm)
+
 
 def _varian_fid_metadata(contents: bytes) -> dict | None:
     values = _varian_parameters(contents)
@@ -817,21 +950,33 @@ def _varian_fid_metadata(contents: bytes) -> dict | None:
     except (KeyError, ValueError, ZeroDivisionError):
         return None
 
-    if ((points < 2) or not all(np.isfinite(value) for value in
-                              (frequency, sweep_hz, reference_hz, reference_frequency))
-            or (frequency <= 0) or (sweep_hz <= 0) or (reference_frequency <= 0)):
+    if (
+        (points < 2) or
+        not all(
+            np.isfinite(value)
+            for value in (frequency, sweep_hz, reference_hz, reference_frequency)
+        ) or
+        (frequency <= 0) or
+        (sweep_hz <= 0) or
+        (reference_frequency <= 0)
+    ):
         return None
 
     nucleus = {"H1": "1H", "C13": "13C"}.get(values.get("tn"), values.get("tn"))
     center = (reference_hz - sweep_hz / 2) / frequency
 
-    supported = (np.isclose(reference_frequency, frequency)
-                 and np.isclose(reference_hz, sweep_hz / 2))
+    supported = np.isclose(reference_frequency, frequency) and np.isclose(reference_hz, sweep_hz / 2)
 
-    return {"dimension": 1, "nucleus": nucleus, "points": points,
-            "frequency_mhz": frequency, "ppm_from": center - sweep_hz / frequency / 2,
-            "ppm_to": center + sweep_hz / frequency / 2,
-            "processing_supported": bool(supported)}
+    return {
+        "dimension": 1,
+        "nucleus": nucleus,
+        "points": points,
+        "frequency_mhz": frequency,
+        "ppm_from": center - sweep_hz / frequency / 2,
+        "ppm_to": center + sweep_hz / frequency / 2,
+        "processing_supported": bool(supported),
+    }
+
 
 def _varian_parameters(contents: bytes) -> dict[str, str]:
     try:
@@ -854,6 +999,7 @@ def _varian_parameters(contents: bytes) -> dict[str, str]:
 
     return values
 
+
 def _process_varian_fid(data: bytes, parameters: bytes):
     from nmr_input.errors import SpectrumReadError
     from nmr_input.fid import process_complex_fid
@@ -867,10 +1013,19 @@ def _process_varian_fid(data: bytes, parameters: bytes):
         (nblocks, ntraces, header_points, bytes_per_value, _, bytes_per_block) = struct.unpack_from(">6i", data, 0)
         (_, status, block_headers) = struct.unpack_from(">2hi", data, 24)
     except (KeyError, ValueError, struct.error, ZeroDivisionError) as error:
-        raise SpectrumReadError("Cannot process this Varian FID because its acquisition parameters are unsupported or incomplete") from error
+        raise SpectrumReadError(
+            "Cannot process this Varian FID because its acquisition parameters are unsupported or incomplete"
+        ) from error
 
-    if ((nblocks != 1) or (ntraces != 1) or (header_points != points) or (points < 4) or (points % 2)
-            or (block_headers < 1) or (bytes_per_block > len(data))):
+    if (
+        (nblocks != 1) or
+        (ntraces != 1) or
+        (header_points != points) or
+        (points < 4) or
+        (points % 2) or
+        (block_headers < 1) or
+        (bytes_per_block > len(data))
+    ):
         raise SpectrumReadError("Cannot process this Varian FID because its complex trace is incomplete or unsupported")
 
     dtype = ">f4" if (bytes_per_value == 4) and (status & 0x8) else ">i4" if bytes_per_value == 4 else None
@@ -885,6 +1040,7 @@ def _process_varian_fid(data: bytes, parameters: bytes):
 
     return process_complex_fid(decoded[0::2], decoded[1::2], sweep_ppm, frequency, center_ppm)
 
+
 def _discover_jeol(read: ReadSource):
     if not read.contents.startswith(b"JEOL.NMR"):
         return (None, None)
@@ -892,8 +1048,7 @@ def _discover_jeol(read: ReadSource):
     source = read.source
 
     if len(read.contents) < 1296:
-        return (None, InspectionIssue(source,
-            "Cannot inspect this JEOL source: incomplete spectrum data"))
+        return (None, InspectionIssue(source, "Cannot inspect this JEOL source: incomplete spectrum data"))
 
     dimension = read.contents[12]
     axis_unit = read.contents[33]
@@ -904,30 +1059,51 @@ def _discover_jeol(read: ReadSource):
     axis_stop = struct.unpack_from(">d", read.contents, 336)[0]
 
     if dimension != 1:
-        return (None, InspectionIssue(source,
-            t"Cannot inspect this JEOL source: {dimension=}; this reader supports 1D data."))
+        return (
+            None,
+            InspectionIssue(source, t"Cannot inspect this JEOL source: {dimension=}; this reader supports 1D data."),
+        )
 
     if axis_unit != 26:
-        return (None, InspectionIssue(source,
-            t"Cannot inspect this JEOL source: {axis_unit=} does not identify a stored ppm axis."))
+        return (
+            None,
+            InspectionIssue(
+                source,
+                t"Cannot inspect this JEOL source: {axis_unit=} does not identify a stored ppm axis."
+            ),
+        )
 
-    if ((points < 2) or ((data_offset + points * 8) > len(read.contents))
-            or not all(np.isfinite(value) for value in (frequency, axis_start, axis_stop))
-            or (frequency <= 0)
-            or (axis_start == axis_stop)):
-        return (None, InspectionIssue(source,
-            "Cannot inspect this JEOL source: incomplete spectrum data"))
+    if (
+        (points < 2) or
+        ((data_offset + points * 8) > len(read.contents)) or
+        not all(
+            np.isfinite(value)
+            for value in (frequency, axis_start, axis_stop)
+        ) or
+        (frequency <= 0) or
+        (axis_start == axis_stop)
+    ):
+        return (None, InspectionIssue(source, "Cannot inspect this JEOL source: incomplete spectrum data"))
 
     nucleus = read.contents[808:816].split(b"\0", 1)[0].decode("ascii", errors="ignore").strip()
 
     item = DiscoveredRepresentation(
         f"{read.source.upload_ref}\0{read.source.member}\0jeol",  # machine-string: Selection keys use NUL-separated source and JEOL format identities.
-        "jeol:processed", "spectrum", (RepresentationComponent("data", read.source, read.digest),),
-        {"dimension": dimension, "nucleus": nucleus or None, "points": points,
-         "frequency_mhz": frequency, "ppm_from": axis_start, "ppm_to": axis_stop},
+        "jeol:processed",
+        "spectrum",
+        (RepresentationComponent("data", read.source, read.digest),),
+        {
+            "dimension": dimension,
+            "nucleus": nucleus or None,
+            "points": points,
+            "frequency_mhz": frequency,
+            "ppm_from": axis_start,
+            "ppm_to": axis_stop,
+        },
     )
 
     return (item, None)
+
 
 def _read_jeol(contents: bytes):
     from nmr_input.source import SourceSpectrum
@@ -943,9 +1119,13 @@ def _read_jeol(contents: bytes):
     axis_start = struct.unpack_from(">d", contents, 272)[0]
     axis_stop = struct.unpack_from(">d", contents, 336)[0]
 
-    if ((points < 2) or ((data_offset + points * 8) > len(contents))
-            or not np.isfinite(axis_start) or not np.isfinite(axis_stop)
-            or (axis_start == axis_stop)):
+    if (
+        (points < 2) or
+        ((data_offset + points * 8) > len(contents)) or
+        not np.isfinite(axis_start) or
+        not np.isfinite(axis_stop) or
+        (axis_start == axis_stop)
+    ):
         raise InputReadError("Cannot execute this JEOL representation: its spectrum data are incomplete")
 
     intensities = np.frombuffer(contents, dtype=">f8", count=points, offset=data_offset).astype(np.float64)
@@ -954,6 +1134,7 @@ def _read_jeol(contents: bytes):
         ppm=np.linspace(axis_start, axis_stop, points, dtype=np.float64),
         intensities=intensities,
     )
+
 
 def _discover_structures(read: ReadSource) -> list[DiscoveredRepresentation]:
     """Decode unambiguous structure records; plain SMILES require full-line validity."""
@@ -1014,17 +1195,18 @@ def _discover_structures(read: ReadSource) -> list[DiscoveredRepresentation]:
         for (locator, molecule) in records
     ]
 
+
 def _nmrium_state(contents: bytes) -> dict | None:
     try:
         document = json.loads(contents)
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
 
-    if ((type(document) is not dict) or (document.get("version") != 21)
-            or (type(document.get("data")) is not dict)):
+    if (type(document) is not dict) or (document.get("version") != 21) or (type(document.get("data")) is not dict):
         return None
 
     return document
+
 
 def _unsupported_nmrium_version(contents: bytes) -> Template | None:
     """Identify state-shaped JSON outside the one qualified NMRium schema."""
@@ -1034,15 +1216,18 @@ def _unsupported_nmrium_version(contents: bytes) -> Template | None:
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
 
-    if ((type(document) is dict) and (type(document.get("version")) is int)
-            and (type(document.get("data")) is dict) and (document["version"] != 21)):
+    if (
+        (type(document) is dict) and
+        (type(document.get("version")) is int) and
+        (type(document.get("data")) is dict) and
+        (document["version"] != 21)
+    ):
         schema_version = document["version"]
 
-        return (
-            t"Cannot inspect this NMRium state: {schema_version=} is unsupported; this reader accepts version 21."
-        )
+        return t"Cannot inspect this NMRium state: {schema_version=} is unsupported; this reader accepts version 21."
 
     return None
+
 
 def _numeric_sequence(value: object) -> list[float]:
     if type(value) is list:
@@ -1073,6 +1258,7 @@ def _numeric_sequence(value: object) -> list[float]:
 
     return converted
 
+
 def _nmrium_dense_data(data: object) -> bool:
     if type(data) is not dict:
         return False
@@ -1082,11 +1268,13 @@ def _nmrium_dense_data(data: object) -> bool:
 
     return (len(x) >= 2) and (len(x) == len(real))
 
+
 def _normalized_nucleus(value: object):
     if (type(value) is not str) or not value.strip():
         return None
 
     return value.replace("^", "").strip()
+
 
 def _nmrium_spectrum(contents: bytes, index: int):
     from nmr_input.source import SourceSpectrum
@@ -1107,13 +1295,16 @@ def _nmrium_spectrum(contents: bytes, index: int):
 
     return SourceSpectrum(ppm=x + shift, intensities=intensities)
 
+
 def _nmrium_shift(contents: bytes, index: int) -> float:
     state = _nmrium_state(contents)
 
     try:
         spectrum = state["data"]["spectra"][index]
     except (TypeError, KeyError, IndexError) as error:
-        raise InputReadError("Cannot execute this NMRium representation: its stored processing is unavailable") from error
+        raise InputReadError(
+            "Cannot execute this NMRium representation: its stored processing is unavailable"
+        ) from error
 
     processings = spectrum.get("processings", [])
 
@@ -1146,6 +1337,7 @@ def _nmrium_shift(contents: bytes, index: int) -> float:
 
     return shift
 
+
 def _associate_nmredata(
     items: list[DiscoveredRepresentation],
     reads: list[ReadSource],
@@ -1153,9 +1345,7 @@ def _associate_nmredata(
 ):
     """Attach the tested NMReDATA 1.0 resource and declared assignments."""
 
-    by_source = {
-        (read.source.upload_ref, read.source.member): read for read in reads
-    }
+    by_source = {(read.source.upload_ref, read.source.member): read for read in reads}
 
     result = list(items)
     issues = []
@@ -1179,9 +1369,16 @@ def _associate_nmredata(
         member = str(parent / relative) if parent is not None else None
         resource = by_source.get((read.source.upload_ref, member)) if member is not None else None
 
-        structure_indexes = [index for (index, item) in enumerate(result)
-                             if (item.kind == "structure")
-                             and any((component.source == read.source) for component in item.components)]
+        structure_indexes = [
+            index
+            for (index, item) in enumerate(result)
+            if
+            (item.kind == "structure") and
+            any(
+                (component.source == read.source)
+                for component in item.components
+            )
+        ]
 
         if resource is None:
             failed_source = SourceRef(read.source.upload_ref, member)
@@ -1189,14 +1386,25 @@ def _associate_nmredata(
             if (member is not None) and (failed_source in failed_companions):
                 issues.append(failed_companions[failed_source])
             else:
-                issues.append(InspectionIssue(read.source,
-                    t"Cannot inspect these NMReDATA annotations: unavailable resource {relative=}."))
+                issues.append(
+                    InspectionIssue(
+                        read.source,
+                        t"Cannot inspect these NMReDATA annotations: unavailable resource {relative=}."
+                    )
+                )
 
             continue
 
-        spectrum_indexes = [index for (index, item) in enumerate(result)
-                            if (item.kind == "spectrum")
-                            and any((component.source == resource.source) for component in item.components)]
+        spectrum_indexes = [
+            index
+            for (index, item) in enumerate(result)
+            if
+            (item.kind == "spectrum") and
+            any(
+                (component.source == resource.source)
+                for component in item.components
+            )
+        ]
 
         if (len(structure_indexes) != 1) or (len(spectrum_indexes) != 1):
             continue
@@ -1215,19 +1423,22 @@ def _associate_nmredata(
             components += (annotation_component,)
 
         result[spectrum_indexes[0]] = DiscoveredRepresentation(
-            spectrum.key, spectrum.locator, spectrum.kind, components, metadata,
+            spectrum.key,
+            spectrum.locator,
+            spectrum.kind,
+            components,
+            metadata,
             tuple(dict.fromkeys(spectrum.related_keys + (structure.key,))),
         )
 
     return (result, issues)
 
+
 @sensitivity(Sensitivity.INPUT, independent=True)
 def _nmredata_annotations(text: str, source: SourceRef) -> tuple[list[dict], list[InspectionIssue]]:
     assignments = {}
 
-    assignment_match = re.search(
-        r">\s*<NMREDATA_ASSIGNMENT>\s*\r?\n(.*?)(?:\r?\n){2}", text, re.DOTALL
-    )
+    assignment_match = re.search(r">\s*<NMREDATA_ASSIGNMENT>\s*\r?\n(.*?)(?:\r?\n){2}", text, re.DOTALL)
 
     if assignment_match is not None:
         for line in assignment_match.group(1).splitlines():
@@ -1257,13 +1468,16 @@ def _nmredata_annotations(text: str, source: SourceRef) -> tuple[list[dict], lis
             continue
 
         if not np.isfinite(shift):
-            issues.append(InspectionIssue(source,
-                t"Cannot use this NMReDATA assignment: {shift=} is not finite."))
+            issues.append(InspectionIssue(source, t"Cannot use this NMReDATA assignment: {shift=} is not finite."))
 
             continue
 
-        values = {key.strip().upper(): value.strip() for field in fields[1:]
-                  if "=" in field for (key, value) in [field.split("=", 1)]}
+        values = {
+            key.strip().upper(): value.strip()
+            for field in fields[1:]
+            if "=" in field
+            for (key, value) in [field.split("=", 1)]
+        }
 
         label = values.get("L")
 
