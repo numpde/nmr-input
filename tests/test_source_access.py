@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import errno
+import json
 import struct
 from io import BytesIO
 from tempfile import TemporaryDirectory
@@ -17,6 +18,101 @@ from nmr_input.access import ScopeLimitError, SnapshotAccess, SourceAccess, _rea
 
 
 class SourceAccessTests(unittest.TestCase):
+    def test_configured_entry_limit_applies_before_and_after_zip_indexing(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, 'w') as archive:
+            for member_name in ('first', 'second', 'third'):
+                archive.writestr(member_name, b'x')
+
+        with TemporaryDirectory() as directory:
+            for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
+                for forged_count in (False, True):
+                    contents = bytearray(archive_bytes.getvalue())
+
+                    if forged_count:
+                        struct.pack_into('<HH', contents, contents.rindex(b'PK\x05\x06') + 8, 1, 1)
+
+                    access = access_type({'upload:chosen': bytes(contents)}, *arguments, max_members=2)
+
+                    inspection_guard = (
+                        patch.object(ZipFile, 'open', autospec=True, side_effect=AssertionError('Decoder was opened.'))
+                        if forged_count
+                        else patch(
+                            'nmr_input.access.ZipFile',
+                            autospec=True,
+                            side_effect=AssertionError('Index was allocated.'),
+                        )
+                    )
+
+                    with self.subTest(access_type=access_type.__name__, forged_count=forged_count), inspection_guard:
+                        for (operation, argument) in (
+                            (access.members, 'upload:chosen'),
+                            (access.scope, SourceRef('upload:chosen')),
+                            (access.scope, SourceRef('upload:chosen', 'first')),
+                            (access.read, SourceRef('upload:chosen', 'first')),
+                        ):
+                            with self.assertRaisesRegex(InputReadError, 'inspection limit') as rejection:
+                                operation(argument)
+
+                            self.assertIn(
+                                'max_members=2',
+                                render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
+                            )
+
+                        with self.assertRaisesRegex(InputReadError, 'inspection limit'):
+                            with access.scope_reader(SourceRef('upload:chosen')):
+                                self.fail('Oversized index entered the discovery scope.')
+
+                        with self.assertRaisesRegex(InputReadError, 'inspection limit'):
+                            with access.open(SourceRef('upload:chosen', 'first')):
+                                self.fail('Oversized index exposed a member stream.')
+
+    def test_configured_listing_limit_preserves_exact_member_reads(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, 'w') as archive:
+            archive.writestr('spectrum.jdx', b'spectrum')
+
+        with TemporaryDirectory() as directory:
+            for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
+                access = access_type({'upload:chosen': archive_bytes.getvalue()}, *arguments, max_listing_bytes=1)
+
+                with self.subTest(access_type=access_type.__name__):
+                    for (operation, argument) in (
+                        (access.members, 'upload:chosen'),
+                        (access.scope, SourceRef('upload:chosen')),
+                    ):
+                        with self.assertRaisesRegex(InputReadError, 'inspection limit') as rejection:
+                            operation(argument)
+
+                        self.assertIn(
+                            'max_listing_bytes=1',
+                            render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
+                        )
+
+                    with self.assertRaisesRegex(InputReadError, 'inspection limit'):
+                        with access.scope_reader(SourceRef('upload:chosen')):
+                            self.fail('Oversized listing entered the discovery scope.')
+
+                    self.assertEqual(b'spectrum', access.read(SourceRef('upload:chosen', 'spectrum.jdx')).contents)
+
+    def test_listing_limit_stops_encoding_before_the_complete_listing_is_allocated(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, 'w') as archive:
+            archive.writestr('spectrum.jdx', b'spectrum')
+
+        def encoded_fragments():
+            yield 'xx'
+            raise AssertionError('Encoding continued after the listing budget was exceeded.')
+
+        access = SnapshotAccess({'upload:chosen': archive_bytes.getvalue()}, max_listing_bytes=1)
+
+        with patch.object(json.JSONEncoder, 'iterencode', autospec=True, return_value=encoded_fragments()):
+            with self.assertRaisesRegex(InputReadError, 'inspection limit'):
+                access.members('upload:chosen')
+
     def test_overflow_probe_reads_only_one_byte_past_the_selected_budget(self):
         archive_bytes = BytesIO()
 
@@ -26,7 +122,7 @@ class SourceAccessTests(unittest.TestCase):
         access = SnapshotAccess({"upload:chosen": archive_bytes.getvalue()}, max_member_bytes=65536)
         source = SourceRef("upload:chosen", "spectrum.jdx")
 
-        for scope_bytes, requests in ((None, [65536, 1]), (3, [4])):
+        for (scope_bytes, requests) in ((None, [65536, 1]), (3, [4])):
             with self.subTest(scope_bytes=scope_bytes):
                 stream = BytesIO(b"x" * 65537)
                 stream.read = Mock(wraps=stream.read)
@@ -44,6 +140,7 @@ class SourceAccessTests(unittest.TestCase):
             archive.writestr("spectrum.jdx", b"spectrum")
 
         contents = bytearray(archive_bytes.getvalue())
+
         struct.pack_into("<H", contents, contents.index(b"PK\x01\x02") + 6, 1000)
         access = SnapshotAccess({"upload:chosen": bytes(contents)})
 
@@ -60,11 +157,12 @@ class SourceAccessTests(unittest.TestCase):
                 archive.writestr(str(index), b"x")
 
         contents = bytearray(archive_bytes.getvalue())
+
         struct.pack_into("<HH", contents, contents.rindex(b"PK\x05\x06") + 8, 1, 1)
         access = SnapshotAccess({"upload:chosen": bytes(contents)})
 
         with patch.object(ZipFile, "open", side_effect=AssertionError("Excessive index opened a decoder")):
-            with self.assertRaisesRegex(InputReadError, "4096"):
+            with self.assertRaisesRegex(InputReadError, 'inspection limit'):
                 access.read(SourceRef("upload:chosen", "0"))
 
     def test_snapshot_metadata_does_not_require_scratch_or_expand_member_budgets(self):
@@ -77,9 +175,15 @@ class SourceAccessTests(unittest.TestCase):
 
         access = SnapshotAccess({"upload:chosen": archive_bytes.getvalue()}, max_member_bytes=1, max_scope_bytes=1)
         entries = access.members("upload:chosen")
-        self.assertEqual([("large.jdx", 5), ("small.jdx", 1)], [
-            (entry.source.member, entry.byte_length) for entry in entries
-        ])
+
+        self.assertEqual(
+            [("large.jdx", 5), ("small.jdx", 1)],
+            [
+                (entry.source.member, entry.byte_length)
+                for entry in entries
+            ]
+        )
+
         self.assertEqual(b"x", access.read(SourceRef("upload:chosen", "small.jdx")).contents)
 
         with self.assertRaises(InputReadError):
@@ -186,8 +290,7 @@ class SourceAccessTests(unittest.TestCase):
                     except InputReadError as error:
                         diagnostic = snapshot(error)
 
-        rendered = render(diagnostic, allowed=frozenset({Sensitivity.INPUT}),
-                          origins=frozenset({diagnostic.origin}))
+        rendered = render(diagnostic, allowed=frozenset({Sensitivity.INPUT}), origins=frozenset({diagnostic.origin}))
 
         self.assertIn("second-member.jdx", rendered)
         self.assertIn("matching_member_count=0", rendered)
@@ -210,7 +313,13 @@ class SourceAccessTests(unittest.TestCase):
 
             access = SourceAccess({"upload:chosen": archive_bytes.getvalue()}, Path(directory))
 
-            self.assertEqual(2, sum(entry.source.member == "spectrum.jdx" for entry in access.members("upload:chosen")))
+            self.assertEqual(
+                2,
+                sum(
+                    (entry.source.member == "spectrum.jdx")
+                    for entry in access.members("upload:chosen")
+                )
+            )
 
             for (zip_member_name, matching_member_count) in (
                 ("missing.jdx", 0),
@@ -221,8 +330,10 @@ class SourceAccessTests(unittest.TestCase):
                         access.read(SourceRef("upload:chosen", zip_member_name))
 
                     reason = "missing" if matching_member_count == 0 else "repeated"
+
                     self.assertIn(reason, str(rejection.exception))
                     private = render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
+
                     self.assertIn(f"{zip_member_name=}", private)
                     self.assertIn(f"{matching_member_count=}", private)
                     self.assertNotIn(zip_member_name, str(rejection.exception))
@@ -264,8 +375,11 @@ class SourceAccessTests(unittest.TestCase):
                     reader.read(SourceRef("upload:chosen"))
 
                 self.assertEqual(2, rejection.exception.inspection_budget)
-                self.assertIn("inspection_budget=2",
-                              render(rejection.exception, allowed=frozenset({Sensitivity.INPUT})))
+
+                self.assertIn(
+                    "inspection_budget=2",
+                    render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
+                )
 
     def test_maximum_zip_inventory_accepts_the_last_member(self):
         with TemporaryDirectory() as directory:
@@ -295,11 +409,16 @@ class SourceAccessTests(unittest.TestCase):
 
             access = SourceAccess({"upload:chosen": path.read_bytes()}, root)
 
-            with self.assertRaisesRegex(InputReadError, "262144-byte inspection limit"):
+            with self.assertRaisesRegex(InputReadError, 'member listing exceeds'):
                 access.scope(SourceRef("upload:chosen"))
 
-            with self.assertRaisesRegex(InputReadError, "262144-byte inspection limit"):
+            with self.assertRaisesRegex(InputReadError, 'member listing exceeds') as rejection:
                 access.members("upload:chosen")
+
+            self.assertIn(
+                f'max_listing_bytes={access.max_listing_bytes}',
+                render(rejection.exception, allowed=frozenset({Sensitivity.INPUT})),
+            )
 
             self.assertEqual(b"spectrum", access.read(SourceRef("upload:chosen", member)).contents)
 
@@ -351,7 +470,7 @@ class SourceAccessTests(unittest.TestCase):
 
                 raw = bytearray(path.read_bytes())
                 name_start = raw.index("é.jdx".encode(), raw.index(damaged_header))
-                raw[name_start] = 0xff
+                raw[name_start] = 0xFF
 
                 path.write_bytes(raw)
                 access = SourceAccess({"upload:chosen": path.read_bytes()}, root)
@@ -376,6 +495,10 @@ class SourceAccessTests(unittest.TestCase):
             with self.assertRaisesRegex(InputReadError, "inspection limit"):
                 access.read(SourceRef("upload:chosen", "4096"))
 
+            expanded_access = SourceAccess({'upload:chosen': path.read_bytes()}, root, max_members=4097)
+
+            self.assertEqual(4097, len(expanded_access.members('upload:chosen')))
+
     def test_inspection_keeps_multiple_experiments_and_materializes_only_the_choice(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -390,7 +513,10 @@ class SourceAccessTests(unittest.TestCase):
 
             self.assertEqual(
                 ["first/pdata/1/procs", "second/pdata/1/procs"],
-                [entry.source.member for entry in entries],
+                [
+                    entry.source.member
+                    for entry in entries
+                ],
             )
 
             self.assertEqual(

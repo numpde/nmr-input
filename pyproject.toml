@@ -22,4 +22,4 @@ where = ["src"]
 include = ["nmr_input*"]
 
 [tool.setuptools.package-data]
-nmr_input = ["py.typed"]
+nmr_input = ["py.typed", "defaults.toml"]

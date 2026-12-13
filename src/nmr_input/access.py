@@ -3,18 +3,26 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
+from functools import cache
+from importlib.resources import files
 from io import BytesIO
 from lzma import LZMAError
 import json
 from pathlib import Path
 import stat
 import struct
+import tomllib
 from zipfile import BadZipFile, ZipExtFile, ZipFile, ZipInfo, is_zipfile
 import zlib
 from nmr_diagnostics import Sensitivity, sensitivity
 
 from nmr_input.refs import SourceRef
 from nmr_input.errors import InputReadError
+
+
+@cache
+def _default_limits() -> dict[str, int]:
+    return tomllib.loads(files('nmr_input').joinpath('defaults.toml').read_text(encoding='utf-8'))['source']
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,9 +46,7 @@ class ScopeLimitError(InputReadError):
     """One attributed source would exceed the aggregate inspection budget."""
 
     def __init__(self, source: SourceRef, inspection_budget: int):
-        super().__init__(
-            t"Cannot read this source because the combined reads would exceed {inspection_budget=}."
-        )
+        super().__init__(t"Cannot read this source because the combined reads would exceed {inspection_budget=}.")
 
         self.source = source
         self.inspection_budget = inspection_budget
@@ -120,25 +126,33 @@ class SnapshotAccess:
         self,
         snapshots: dict[str, bytes],
         *,
-        max_member_bytes: int = 128 * 1024 * 1024,
-        max_scope_bytes: int = 256 * 1024 * 1024,
+        max_member_bytes: int | None = None,
+        max_scope_bytes: int | None = None,
+        max_members: int | None = None,
+        max_listing_bytes: int | None = None,
     ):
         if any((type(contents) is not bytes) for contents in snapshots.values()):
             raise TypeError("Cannot create source access: every snapshot must contain immutable bytes")
 
         self.snapshots = snapshots
-        self.max_member_bytes = max_member_bytes
-        self.max_scope_bytes = max_scope_bytes
+
+        defaults = _default_limits()
+        self.max_member_bytes = defaults['max_member_bytes'] if max_member_bytes is None else max_member_bytes
+        self.max_scope_bytes = defaults['max_scope_bytes'] if max_scope_bytes is None else max_scope_bytes
+        self.max_members = defaults['max_members'] if max_members is None else max_members
+        self.max_listing_bytes = defaults['max_listing_bytes'] if max_listing_bytes is None else max_listing_bytes
 
     @sensitivity(Sensitivity.INPUT, independent=True)
     def members(self, upload_ref: str) -> tuple[SourceEntry, ...]:
         """List ZIP metadata without spending an expanded-byte discovery budget."""
+
         with self._archive(self._upload(upload_ref)) as archive:
             member_infos = archive.infolist()
+
             _member_index(member_infos)
             entries = _member_entries(upload_ref, member_infos)
 
-        _require_listing_budget(entries)
+        _require_listing_budget(entries, max_listing_bytes=self.max_listing_bytes)
 
         return entries
 
@@ -199,11 +213,9 @@ class SnapshotAccess:
         if sum(entry.byte_length for entry in entries) > self.max_scope_bytes:
             inspection_budget = self.max_scope_bytes
 
-            raise InputReadError(
-                t"Cannot inspect this ZIP: its members exceed {inspection_budget=} bytes."
-            )
+            raise InputReadError(t"Cannot inspect this ZIP: its members exceed {inspection_budget=} bytes.")
 
-        _require_listing_budget(entries)
+        _require_listing_budget(entries, max_listing_bytes=self.max_listing_bytes)
 
         return entries
 
@@ -216,6 +228,7 @@ class SnapshotAccess:
                 member_info = self._member(archive, source.member)
 
                 result = self._read_member(archive, member_info, source, scope_bytes)
+
                 _require_member_length(result, member_info)
 
                 return result
@@ -234,9 +247,7 @@ class SnapshotAccess:
             if bytes_read > self.max_member_bytes:
                 member_budget_bytes = self.max_member_bytes
 
-                raise InputReadError(
-                    t"Cannot read the selected source: decoded content exceeds the member limit; {bytes_read=}, {member_budget_bytes=}."
-                )
+                raise InputReadError(t"Cannot read the selected source: decoded content exceeds the member limit; {bytes_read=}, {member_budget_bytes=}.")
 
             if (scope_bytes is not None) and (bytes_read > scope_bytes):
                 raise ScopeLimitError(source, self.max_scope_bytes)
@@ -283,7 +294,9 @@ class SnapshotAccess:
         try:
             stream = archive.open(member_info)
         except (BadZipFile, NotImplementedError, RuntimeError, UnicodeDecodeError) as error:
-            raise InputReadError("Cannot read the selected ZIP member: decoding or integrity checking failed") from error
+            raise InputReadError(
+                "Cannot read the selected ZIP member: decoding or integrity checking failed"
+            ) from error
 
         with stream:
             yield stream
@@ -308,8 +321,10 @@ class SnapshotAccess:
             ) from error
 
         with archive:
-            if len(archive.infolist()) > 4096:
-                raise InputReadError("Cannot inspect this ZIP: it exceeds the 4096-member inspection limit")
+            if not (len(archive.infolist()) <= self.max_members):
+                max_members = self.max_members
+
+                raise InputReadError(t'Cannot inspect this ZIP: its member count exceeds the inspection limit. {max_members=}.')
 
             yield archive
 
@@ -351,8 +366,10 @@ class SnapshotAccess:
 
                 total_entries = struct.unpack_from("<Q", record, 32)[0]
 
-            if total_entries > 4096:
-                raise InputReadError("Cannot inspect this ZIP: it exceeds the 4096-member inspection limit")
+            if not (total_entries <= self.max_members):
+                max_members = self.max_members
+
+                raise InputReadError(t'Cannot inspect this ZIP: its declared member count exceeds the inspection limit. {max_members=}.')
 
     def _member(self, archive: ZipFile, zip_member_name: str) -> ZipInfo:
         return self._indexed_member(_member_index(archive.infolist()), zip_member_name)
@@ -387,9 +404,7 @@ class SnapshotAccess:
             declared_member_bytes = member_info.file_size
             member_budget_bytes = self.max_member_bytes
 
-            raise InputReadError(
-                t"Cannot read the selected ZIP member: declared content exceeds the member limit; {declared_member_bytes=}, {member_budget_bytes=}."
-            )
+            raise InputReadError(t"Cannot read the selected ZIP member: declared content exceeds the member limit; {declared_member_bytes=}, {member_budget_bytes=}.")
 
         return member_info
 
@@ -402,10 +417,19 @@ class SourceAccess(SnapshotAccess):
         snapshots: dict[str, bytes],
         directory: Path,
         *,
-        max_member_bytes: int = 128 * 1024 * 1024,
-        max_scope_bytes: int = 256 * 1024 * 1024,
+        max_member_bytes: int | None = None,
+        max_scope_bytes: int | None = None,
+        max_members: int | None = None,
+        max_listing_bytes: int | None = None,
     ):
-        super().__init__(snapshots, max_member_bytes=max_member_bytes, max_scope_bytes=max_scope_bytes)
+        super().__init__(
+            snapshots,
+            max_member_bytes=max_member_bytes,
+            max_scope_bytes=max_scope_bytes,
+            max_members=max_members,
+            max_listing_bytes=max_listing_bytes,
+        )
+
         self.directory = directory
 
 
@@ -413,24 +437,29 @@ def _member_entries(upload_ref: str, member_infos: list[ZipInfo]) -> tuple[Sourc
     # repo-check: allow-tuple-generator -- Reuse one immutable inventory for byte limits and the member listing.
     return tuple(
         SourceEntry(SourceRef(upload_ref, info.filename), info.file_size)
-        for info in member_infos if not info.is_dir()
+        for info in member_infos
+        if not info.is_dir()
     )
 
 
-def _require_listing_budget(entries: tuple[SourceEntry, ...]) -> None:
+def _require_listing_budget(entries: tuple[SourceEntry, ...], *, max_listing_bytes: int) -> None:
     member_listing = {
         "members": [
             {"name": entry.source.member, "byte_length": entry.byte_length}
             for entry in entries
         ],
     }
-    member_listing_size_bytes = len(json.dumps(member_listing, ensure_ascii=False).encode("utf-8"))
 
-    if member_listing_size_bytes > (256 * 1024):
-        raise InputReadError(
-            "Cannot inspect this ZIP: its member listing exceeds the 262144-byte inspection limit; "
-            "an exact member can still be inspected if known"
-        )
+    member_listing_size_bytes = 0
+
+    for fragment in json.JSONEncoder(ensure_ascii=False).iterencode(member_listing):
+        member_listing_size_bytes += len(fragment.encode('utf-8'))
+
+        if not (member_listing_size_bytes <= max_listing_bytes):
+            raise InputReadError(
+                t'Cannot inspect this ZIP: its member listing exceeds the inspection limit. {max_listing_bytes=}. '
+                t'An exact member can still be inspected if known.'
+            )
 
 
 def _require_member_length(result: ReadSource, member_info: ZipInfo) -> None:
@@ -447,10 +476,7 @@ def _member_index(member_infos: list[ZipInfo]) -> dict[str, tuple[ZipInfo, ...]]
 
         members_by_name.setdefault(member_info.filename, []).append(member_info)
 
-    return {
-        member_name: tuple(matching_members)
-        for (member_name, matching_members) in members_by_name.items()
-    }
+    return {member_name: tuple(matching_members) for (member_name, matching_members) in members_by_name.items()}
 
 
 def _read_chunk(stream, size: int) -> bytes:
