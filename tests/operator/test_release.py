@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -16,6 +17,13 @@ from infrastructure import release
 
 
 class PublicationTests(unittest.TestCase):
+    def test_host_recipe_modules_import_with_the_pinned_sdk(self) -> None:
+        recipe_directory = Path(__file__).resolve().parents[2] / 'infrastructure'
+
+        for recipe_path in sorted(recipe_directory.rglob('*.py')):
+            with self.subTest(recipe_path=recipe_path.relative_to(recipe_directory)):
+                runpy.run_path(str(recipe_path), run_name='host_recipe_import')
+
     @unittest.skipUnless(shutil.which('git'), 'The complete host-controller proof needs a Git-enabled checker')
     def test_published_listing_failure_retries_without_remote_writes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_workspace:

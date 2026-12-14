@@ -6,7 +6,8 @@ import sys
 import tarfile
 
 from acquisition_tool.context import materialize_git
-from hub.image_build import immutable_image, write_arguments
+from hub.artifacts import write_arguments
+from hub.image_identity import immutable_image
 from hub.work import read_image_id, read_record, write_record
 
 
@@ -67,9 +68,11 @@ def write_specimens(*, recipe_source: Path, checkout: Path, specimen_bundle: Pat
 def fixture_facts(operation_run: Path) -> None:
     """Project this recipe's two image facts from the captured declaration."""
     fixture_services = read_record(operation_run / 'inputs/images.json')['services']
+
     node_image = immutable_image(
         fixture_services['fixtures']['build']['additional_contexts']['node-base'].removeprefix('docker-image://')
     )
+
     python_image = immutable_image(fixture_services['package']['x-package']['base'])
 
     (operation_run / 'inputs/node-image').write_text(node_image + '\n')
