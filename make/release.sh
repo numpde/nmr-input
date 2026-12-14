@@ -9,6 +9,9 @@ export NMR_SELECTED_DOCKER_ENDPOINT=$2 REPRO_WHEELHOUSE=$3 GH_HOST=github.com
 selection=$4
 acquisition=${HUB_RELEASE_ROOT:?Run through make}
 tools=$acquisition/tools
+if [[ $action == build || $action == prepare ]]; then
+    bash "$tools/test.sh" "$root" "$NMR_SELECTED_DOCKER_ENDPOINT" minimum source-access 'test_source_access.py' 1
+fi
 source "$tools/container_operation.sh"
 operation_begin --exclusive "$root" "package-$action" package release.json
 run=$operation_record_run
@@ -41,6 +44,8 @@ case $action in
         if [[ $action == prepare ]]; then tag=$selection; fi
         operation_call 'admit release policy before qualification' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
             "$root/infrastructure/release.py" intent "$root" "$tag"
+        operation_call 'retain minimum-runtime qualification' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
+            "$root/infrastructure/release.py" minimum "$root" "$run" "$NMR_SELECTED_DOCKER_ENDPOINT"
         source "$tools/test.sh"
         test_worker package package 'test_*.py' 1 > "$run/logs/package-client.log" 2>&1
         operation_remove "$operation_container"
@@ -61,7 +66,8 @@ case $action in
             --mount "type=bind,src=$captured/containers/package/run.py,dst=/run_package.py,readonly" \
             --mount "type=bind,src=$run/outputs/artifacts,dst=/artifacts,readonly" \
             --entrypoint /usr/local/bin/python "$contracts_image" -B /run_package.py contracts > "$run/logs/contracts-client.log" 2>&1
-        operation_call 'assemble qualification evidence' 30 stdio cat "$scientific_log" "$operation_log_directory/stderr.log" \
+        operation_call 'assemble qualification evidence' 30 stdio cat "$run/inputs/minimum-runtime.log" \
+            "$scientific_log" "$operation_log_directory/stderr.log" \
             > "$run/inputs/qualification.log"
         operation_call 'seal qualified artifacts' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
             "$captured/infrastructure/release.py" qualify "$captured" "$run/outputs" "$run/inputs/qualification.log"

@@ -3,7 +3,7 @@
 import hashlib
 import html
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sys
@@ -11,7 +11,8 @@ import tomllib
 import zipfile
 
 from acquisition_tool.context import open_regular_file
-from hub.image_build import copy_input
+from hub.artifacts import copy_input
+from hub.work import selected_output
 
 
 def digest(release_artifact: Path) -> str:
@@ -121,8 +122,41 @@ def capture_artifacts(*, release_outputs: Path, artifact_source: Path) -> None:
     artifact_source.rmdir()
 
 
+def capture_minimum_runtime(*, repository_root: Path, operation_run: Path, engine_endpoint: str) -> None:
+    """Retain the successful minimum-runtime proof while its logs are protected."""
+
+    with selected_output(repository_root, 'test', engine_endpoint, 'minimum/source-access') as (result_path, facts):
+        worker_log = PurePosixPath(facts['workers'][-1]['logs'])
+
+        if worker_log.is_absolute() or ('..' in worker_log.parts) or (worker_log.parts[:1] != ('logs',)):
+            raise ValueError(f'Cannot capture minimum-runtime proof: {worker_log=} must stay inside the retained logs directory.')
+
+        copy_input(input_path=result_path, captured_path=operation_run / 'inputs/minimum-runtime.json')
+
+        copy_input(
+            input_path=result_path.parent / worker_log / 'stderr.log',
+            captured_path=operation_run / 'inputs/minimum-runtime.log',
+        )
+
+
 def qualify(*, package_source: Path, release_outputs: Path, qualification_log: Path) -> None:
     release_request = json.loads((release_outputs / 'request.json').read_text())
+    operation_run = release_outputs.parent
+    minimum_runtime = json.loads((operation_run / 'inputs/minimum-runtime.json').read_text())
+    package_runtime = json.loads((operation_run / 'tests.json').read_text())
+    minimum_outcome = minimum_runtime['outcome']
+    minimum_source_sha256 = minimum_runtime['source_sha256']
+    package_source_sha256 = package_runtime['source_sha256']
+
+    if (minimum_outcome != 'success') or (minimum_source_sha256 != package_source_sha256):
+        raise ValueError(
+            f'Cannot qualify different or unsuccessful source views: {minimum_outcome=}, '
+            f'{minimum_source_sha256=}, {package_source_sha256=}. '
+            f'Both runtime checks must succeed on identical captured source bytes.'
+        )
+
+    release_request['source_sha256'] = package_source_sha256
+    release_request['minimum_image'] = minimum_runtime['image']
     package_version = release_request['version']
     qualified_artifacts = release_outputs / 'artifacts'
 
@@ -135,6 +169,7 @@ def qualify(*, package_source: Path, release_outputs: Path, qualification_log: P
     (qualified_artifacts / (qualified_wheel.name + '.metadata')).write_bytes(wheel_metadata)
     shutil.copyfile(package_source / 'builds/package/wheelhouse.lock', qualified_artifacts / 'qualification.lock')
     shutil.copyfile(package_source / 'builds/package/contracts-wheelhouse.lock', qualified_artifacts / 'contracts.lock')
+    shutil.copyfile(package_source / 'builds/package/minimum-wheelhouse.lock', qualified_artifacts / 'minimum.lock')
 
     if release_request['release']:
         (qualified_artifacts / f'nmr_input-{package_version}-simple.html').write_bytes(
@@ -180,6 +215,7 @@ def admit_candidate(
         f'nmr_input-{package_version}-simple.html',
         'qualification.lock',
         'contracts.lock',
+        'minimum.lock',
         'release.json',
     }
 
@@ -241,6 +277,11 @@ def admit_candidate(
         package_source / 'builds/package/contracts-wheelhouse.lock'
     ).read_bytes():
         raise ValueError('Candidate lightweight contract lock differs from the committed selection.')
+
+    if (captured_candidate / 'artifacts/minimum.lock').read_bytes() != (
+        package_source / 'builds/package/minimum-wheelhouse.lock'
+    ).read_bytes():
+        raise ValueError('Candidate minimum-runtime lock differs from the committed selection.')
 
     qualified_wheel = captured_candidate / 'artifacts' / f'nmr_input-{package_version}-py3-none-any.whl'
 
@@ -336,6 +377,12 @@ def main(phase_arguments: list[str]) -> None:
             )
         case ['capture', release_outputs, artifact_source]:
             capture_artifacts(release_outputs=Path(release_outputs), artifact_source=Path(artifact_source))
+        case ['minimum', repository_root, operation_run, engine_endpoint]:
+            capture_minimum_runtime(
+                repository_root=Path(repository_root),
+                operation_run=Path(operation_run),
+                engine_endpoint=engine_endpoint,
+            )
         case ['qualify', package_source, release_outputs, qualification_log]:
             qualify(
                 package_source=Path(package_source),

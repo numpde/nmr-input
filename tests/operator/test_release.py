@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from contextlib import nullcontext
+from unittest.mock import patch
 import zipfile
 
 from infrastructure import release
@@ -21,6 +23,7 @@ class PublicationTests(unittest.TestCase):
         (checkout / 'builds/package').mkdir(parents=True)
         (checkout / 'builds/package/wheelhouse.lock').write_bytes(b'complete environment')
         (checkout / 'builds/package/contracts-wheelhouse.lock').write_bytes(b'complete light environment')
+        (checkout / 'builds/package/minimum-wheelhouse.lock').write_bytes(b'complete minimum environment')
         prepared_candidate = checkout / 'candidate'
         candidate_assets = prepared_candidate / 'artifacts'
 
@@ -48,6 +51,7 @@ class PublicationTests(unittest.TestCase):
 
         (candidate_assets / 'qualification.lock').write_bytes(b'complete environment')
         (candidate_assets / 'contracts.lock').write_bytes(b'complete light environment')
+        (candidate_assets / 'minimum.lock').write_bytes(b'complete minimum environment')
 
         (candidate_assets / 'release.json').write_text(
             json.dumps(
@@ -101,12 +105,96 @@ class PublicationTests(unittest.TestCase):
                 'https://github.com/other/nmr-input.git\n'
             )
 
+    def test_qualification_refuses_unmatched_or_unsuccessful_runtime_sources_before_sealing(self) -> None:
+        for (minimum_outcome, minimum_source) in (('failure', 'a' * 64), ('success', 'b' * 64)):
+            with self.subTest(minimum_outcome=minimum_outcome), tempfile.TemporaryDirectory() as temporary_run:
+                operation_run = Path(temporary_run)
+                outputs = operation_run / 'outputs'
+
+                outputs.mkdir()
+                (operation_run / 'inputs').mkdir()
+                (outputs / 'request.json').write_text('{}')
+                (operation_run / 'tests.json').write_text(json.dumps({'source_sha256': 'a' * 64}))
+
+                (operation_run / 'inputs/minimum-runtime.json').write_text(
+                    json.dumps({'outcome': minimum_outcome, 'source_sha256': minimum_source})
+                )
+
+                with self.assertRaisesRegex(ValueError, 'identical captured source bytes'):
+                    release.qualify(
+                        package_source=operation_run,
+                        release_outputs=outputs,
+                        qualification_log=outputs / 'raw.log'
+                    )
+
+                self.assertFalse((outputs / 'qualification.log').exists())
+                self.assertFalse((outputs / 'sha256.json').exists())
+
+    def test_minimum_runtime_proof_cannot_read_outside_its_retained_logs(self) -> None:
+        for worker_log in ('../private', '/private', 'logs/../private', 'inputs/private'):
+            with self.subTest(worker_log=worker_log), tempfile.TemporaryDirectory() as temporary_run:
+                operation_run = Path(temporary_run)
+                receipt = operation_run / 'tests.json'
+
+                receipt.write_text('{}')
+
+                with (
+                    patch.object(
+                        release,
+                        'selected_output',
+                        return_value=nullcontext((receipt, {'workers': [{'logs': worker_log}]})),
+                    ),
+                    self.assertRaisesRegex(ValueError, 'retained logs directory'),
+                ):
+                    release.capture_minimum_runtime(
+                        repository_root=operation_run,
+                        operation_run=operation_run,
+                        engine_endpoint='unix:///fixture.sock',
+                    )
+
+                self.assertFalse((operation_run / 'inputs/minimum-runtime.log').exists())
+
     def test_reviewed_candidate_preserves_qualified_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_checkout:
             checkout = Path(temporary_checkout)
             prepared_candidate = self.prepared_candidate(checkout)
 
+            (checkout / 'inputs').mkdir()
+            minimum_image = 'sha256:' + 'c' * 64
+            source_sha256 = 'a' * 64
+
+            (checkout / 'inputs/minimum-runtime.json').write_text(
+                json.dumps({'outcome': 'success', 'source_sha256': source_sha256, 'image': minimum_image})
+            )
+
+            (checkout / 'tests.json').write_text(json.dumps({'source_sha256': source_sha256}))
+
+            (prepared_candidate / 'request.json').write_bytes(
+                (prepared_candidate / 'artifacts/release.json').read_bytes()
+            )
+
+            qualification_log = checkout / 'raw-qualification.log'
+
+            qualification_log.write_bytes((prepared_candidate / 'qualification.log').read_bytes())
+            (prepared_candidate / 'sha256.json').unlink()
+
+            release.qualify(
+                package_source=checkout,
+                release_outputs=prepared_candidate,
+                qualification_log=qualification_log
+            )
+
             self.admit(checkout=checkout, prepared_candidate=prepared_candidate)
+
+            qualified_record = json.loads((checkout / 'captured/artifacts/release.json').read_text())
+
+            self.assertEqual(source_sha256, qualified_record['source_sha256'])
+            self.assertEqual(minimum_image, qualified_record['minimum_image'])
+
+            self.assertEqual(
+                (checkout / 'builds/package/minimum-wheelhouse.lock').read_bytes(),
+                (checkout / 'captured/artifacts/minimum.lock').read_bytes(),
+            )
 
             self.assertEqual(
                 (prepared_candidate / 'artifacts/qualification.lock').read_bytes(),

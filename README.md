@@ -119,7 +119,9 @@ member metadata and does not block an exact known-member read. Consumers retain
 their own limits for the complete encoded response they send over the wire.
 
 The `minimum` profile checks archive access on Python 3.14.0 using the same
-source-access regressions as the current package runtime. After acquiring the
+source-access regressions as the current package runtime. Package builds and
+release preparation run this check automatically and require its captured source
+to match the package run. For a focused check, after acquiring the
 declared images and locked dependencies, run it offline with:
 
 ```bash
