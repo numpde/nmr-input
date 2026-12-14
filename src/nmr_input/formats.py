@@ -1,7 +1,6 @@
 """Recognize scientific representations and decode a selected source spectrum."""
 
 from dataclasses import dataclass
-from string.templatelib import Template
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -70,7 +69,15 @@ def read_declared_companions(reader: ScopeReader, selected: ReadSource) -> Compa
     elif path.name in {"acqus", "procpar"}:
         names.append(str(path.with_name("fid")))
 
-    state = _nmrium_state(selected.contents)
+    state = None
+
+    if path.name == 'state.json':
+        try:
+            state = _nmrium_state(selected.contents)
+        except InputReadError:
+            # Companion probing cannot derive resources from this state.
+            # The following discovery pass reports its source-attributed cause.
+            pass
 
     if state is not None:
         data = state.get("data")
@@ -88,7 +95,6 @@ def read_declared_companions(reader: ScopeReader, selected: ReadSource) -> Compa
                 root = selector.get("root")
 
                 if (
-                    (path.name == "state.json") and
                     (type(root) is str) and
                     (root) and
                     (type(files) is list) and
@@ -162,11 +168,6 @@ def _discover_standalone(access: SourceAccess, read: ReadSource):
     blocks = _jcamp_blocks(read.contents)
 
     if not blocks:
-        unsupported_nmrium = _unsupported_nmrium_version(read.contents)
-
-        if unsupported_nmrium is not None:
-            return ([], [InspectionIssue(read.source, unsupported_nmrium)])
-
         (jeol, issue) = _discover_jeol(read)
 
         if jeol is not None:
@@ -278,7 +279,12 @@ def _discover_nmrium(
     by_member = {read.source.member: read for read in reads if read.source.member is not None}
 
     for read in reads:
-        state = _nmrium_state(read.contents)
+        try:
+            state = _nmrium_state(read.contents)
+        except InputReadError as error:
+            issues.append(InspectionIssue(read.source, error))
+
+            continue
 
         if state is None:
             continue
@@ -1196,25 +1202,16 @@ def _discover_structures(read: ReadSource) -> list[DiscoveredRepresentation]:
     ]
 
 
+@sensitivity(Sensitivity.INPUT, independent=True)
 def _nmrium_state(contents: bytes) -> dict | None:
     try:
         document = json.loads(contents)
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
-
-    if (type(document) is not dict) or (document.get("version") != 21) or (type(document.get("data")) is not dict):
-        return None
-
-    return document
-
-
-def _unsupported_nmrium_version(contents: bytes) -> Template | None:
-    """Identify state-shaped JSON outside the one qualified NMRium schema."""
-
-    try:
-        document = json.loads(contents)
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return None
+    except (ValueError, RecursionError) as error:
+        raise InputReadError(
+            "Cannot inspect this JSON source: the decoder numeric or nesting limit was exceeded"
+        ) from error
 
     if (
         (type(document) is dict) and
@@ -1224,9 +1221,12 @@ def _unsupported_nmrium_version(contents: bytes) -> Template | None:
     ):
         schema_version = document["version"]
 
-        return t"Cannot inspect this NMRium state: {schema_version=} is unsupported; this reader accepts version 21."
+        raise InputReadError(t"Cannot inspect this NMRium state: {schema_version=} is unsupported; this reader accepts version 21.")
 
-    return None
+    if (type(document) is not dict) or (document.get("version") != 21) or (type(document.get("data")) is not dict):
+        return None
+
+    return document
 
 
 def _numeric_sequence(value: object) -> list[float]:
