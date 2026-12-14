@@ -252,27 +252,27 @@ class NmriumResourceTests(InputCase):
 
     def test_malformed_dense_state_is_partial_and_does_not_invent_dimension(self):
         base = json.loads(specimen('mixed.nmrium').read_text())
-        spectrum = base['data']['spectra'][0]
 
-        for (mutation, evidence) in (
-            (lambda: spectrum['info'].pop('dimension'), None),
-            (lambda: spectrum['data']['re'].pop(str(len(spectrum['data']['re']) - 1)), 'different lengths'),
-        ):
-            with self.subTest(evidence=evidence):
+        for missing_dimension in (True, False):
+            with self.subTest(missing_dimension=missing_dimension):
                 document = json.loads(json.dumps(base))
                 spectrum = document['data']['spectra'][0]
 
-                mutation()
+                if missing_dimension:
+                    spectrum['info'].pop('dimension')
+                else:
+                    spectrum['data']['re'].pop(str(len(spectrum['data']['re']) - 1))
+
                 self.upload('malformed.nmrium', contents=json.dumps(document))
                 facts = self.discover()
 
-                if evidence is None:
+                if missing_dimension:
                     item = next(item for item in facts.representations if item.metadata.get('nucleus') == '1H')
 
                     self.assertIsNone(item.metadata['dimension'])
                 else:
                     self.assertFalse(facts.complete)
-                    self.assert_issue_mentions(facts, SourceRef('upload:sample', None), evidence)
+                    self.assert_issue_mentions(facts, SourceRef('upload:sample', None), 'different lengths')
 
     def test_only_the_qualified_nmrium_schema_version_is_recognized(self):
         for version in (20, 22):

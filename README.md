@@ -148,6 +148,17 @@ make test PROFILE=minimum TEST_SUITE=source-access TEST_WORKERS=1 \
   DOCKER_CONTEXT=<context> WHEELHOUSE=<cache-dir>
 ```
 
+For focused scientific source tests, use the same locked dependencies as package
+qualification without building artifacts:
+
+```bash
+make test PROFILE=package TEST_SUITE=unit TEST_PATTERN=test_nmrium_resources.py \
+  TEST_WORKERS=1 DOCKER_CONTEXT=<context> WHEELHOUSE=<cache-dir>
+```
+
+Omit `TEST_PATTERN` to run all source tests. `make package/build` separately
+qualifies the installed wheel and its source rebuild.
+
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory

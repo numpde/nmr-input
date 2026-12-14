@@ -28,6 +28,17 @@ x-package-test: &package-test
     # The captured checkout is inputs/repository within this owned run.
     - ${TEST_CHECKOUT:?}/../../outputs/worker-artifacts:/artifact-output:rw
 x-test-suites: &test-suites
+  unit:
+    <<: *package-test
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /work/src:/work
+      HOME: /tmp
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - ${TEST_CHECKOUT:?}/src:/work/src:ro
+      - ${TEST_CHECKOUT:?}/tests:/work/tests:ro
+    command: [-B, /shared-test-suite.py, /work/tests, --top-level, /work, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
   package:
     <<: *package-test
     command: [-B, /run_package.py, build]
