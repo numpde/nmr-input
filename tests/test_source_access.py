@@ -533,6 +533,43 @@ class SourceAccessTests(unittest.TestCase):
             self.assertIn("matching_member_count=0", message)
             self.assertTrue(message.isprintable())
 
+    def test_caller_mapping_changes_do_not_change_existing_access(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, 'w') as archive:
+            archive.writestr('spectrum.jdx', b'spectrum')
+
+        for (contents, source) in (
+            (b'spectrum', SourceRef('chosen')),
+            (archive_bytes.getvalue(), SourceRef('chosen', 'spectrum.jdx')),
+        ):
+            with TemporaryDirectory() as directory:
+                for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
+                    with self.subTest(access_type=access_type.__name__, source=source):
+                        snapshots = {'chosen': contents, 'removed': b'original'}
+                        access = access_type(snapshots, *arguments)
+
+                        with access.scope_reader(SourceRef('chosen')) as reader:
+                            snapshots['chosen'] = b'replaced'
+
+                            del snapshots['removed']
+                            snapshots['added'] = b'new'
+
+                            self.assertEqual(b'spectrum', reader.read(source).contents)
+                            self.assertEqual(b'spectrum', access.read(source).contents)
+                            self.assertEqual(b'original', access.read(SourceRef('removed')).contents)
+
+                            with self.assertRaises(InputReadError):
+                                access.read(SourceRef('added'))
+
+                        updated = access_type(snapshots, *arguments)
+
+                        self.assertEqual(b'replaced', updated.read(SourceRef('chosen')).contents)
+                        self.assertEqual(b'new', updated.read(SourceRef('added')).contents)
+
+                        with self.assertRaises(InputReadError):
+                            updated.read(SourceRef('removed'))
+
     def test_snapshot_does_not_follow_file_changes_and_repeated_reads_spend_scope_budget(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

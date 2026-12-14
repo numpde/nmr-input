@@ -161,6 +161,8 @@ class SnapshotAccess:
         max_listing_bytes: int | None = None,
         max_directory_bytes: int | None = None,
     ):
+        snapshots = dict(snapshots)
+
         if any((type(contents) is not bytes) for contents in snapshots.values()):
             raise TypeError("Cannot create source access: every snapshot must contain immutable bytes")
 

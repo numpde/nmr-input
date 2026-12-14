@@ -103,6 +103,9 @@ lists ZIP metadata under the member-count and listing-size limits, without
 applying the expanded-byte discovery budget. Exact `read` calls still enforce
 member limits and declared length. `SourceAccess` retains its required explicit
 scratch directory and budgeted scientific discovery behavior.
+Each access instance captures its own upload mapping while sharing the immutable
+source bytes. Changing the supplied dictionary does not change that instance.
+Construct a new access instance to inspect an updated set of uploads.
 
 Resource defaults live in `nmr_input/defaults.toml` and are read together once.
 Both access classes accept `max_member_bytes`, `max_scope_bytes`, `max_members`,
