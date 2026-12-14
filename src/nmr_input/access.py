@@ -208,21 +208,9 @@ class SnapshotAccess:
     @sensitivity(Sensitivity.INPUT, independent=True)
     def scope(self, source: SourceRef) -> tuple[SourceEntry, ...]:
         """Enumerate a root scope or admit one exact member without format policy."""
-        contents = self._upload(source.upload_ref)
 
-        if source.member is not None:
-            with self._archive(contents) as archive:
-                member_info = self._member(archive, source.member)
-
-            return (SourceEntry(source, member_info.file_size),)
-
-        if not _is_archive(contents):
-            return (SourceEntry(source, len(contents)),)
-
-        with self._archive(contents) as archive:
-            member_infos = archive.infolist()
-
-            return self._scope_entries(source, member_infos, _member_index(member_infos))
+        with self.scope_reader(source) as reader:
+            return reader.entries
 
     @sensitivity(Sensitivity.INPUT)
     def _scope_entries(
