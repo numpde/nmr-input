@@ -159,8 +159,6 @@ class SnapshotAccess:
 
         with self._archive(self._upload(upload_ref)) as archive:
             member_infos = archive.infolist()
-
-            _member_index(member_infos)
             entries = _member_entries(upload_ref, member_infos, max_listing_bytes=self.max_listing_bytes)
 
         return entries
@@ -331,6 +329,9 @@ class SnapshotAccess:
                 max_members = self.max_members
 
                 raise InputReadError(t'Cannot inspect this ZIP: its member count exceeds the inspection limit. {max_members=}.')
+
+            if any(('\0' in member_info.orig_filename) for member_info in archive.infolist()):
+                raise InputReadError("Cannot inspect this ZIP: a member name contains a NUL character")
 
             yield archive
 
@@ -509,9 +510,6 @@ def _member_index(member_infos: list[ZipInfo]) -> dict[str, tuple[ZipInfo, ...]]
     members_by_name: dict[str, list[ZipInfo]] = {}
 
     for member_info in member_infos:
-        if "\0" in member_info.orig_filename:
-            raise InputReadError("Cannot inspect this ZIP: a member name contains a NUL character")
-
         members_by_name.setdefault(member_info.filename, []).append(member_info)
 
     return {member_name: tuple(matching_members) for (member_name, matching_members) in members_by_name.items()}
