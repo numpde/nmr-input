@@ -112,6 +112,12 @@ Each access instance captures its own upload mapping while sharing the immutable
 source bytes. Changing the supplied dictionary does not change that instance.
 Construct a new access instance to inspect an updated set of uploads.
 
+Scoped reads retain the same source meaning as direct reads. A reference without
+a member reads the raw upload bytes, including ZIP container bytes. The scope
+budget counts raw bytes for whole-upload reads and expanded bytes for member
+reads. Scope creation still applies the inspection limits to its selected
+inventory.
+
 Resource defaults live in `nmr_input/defaults.toml` and are read together once.
 Both access classes accept `max_member_bytes`, `max_scope_bytes`, `max_members`,
 `max_listing_bytes` and `max_directory_bytes` as explicit overrides. Callers can

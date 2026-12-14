@@ -142,8 +142,8 @@ class ScopeReader:
 
             return (SourceEntry(source, member_info.file_size), member_info)
 
-        if (self._archive is None) and (source == self._root):
-            return (self.entries[0], None)
+        if source.member is None:
+            return (SourceEntry(source, len(self._access._upload(source.upload_ref))), None)
 
         return (self._access.scope(source)[0], None)
 

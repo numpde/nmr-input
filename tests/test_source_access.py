@@ -599,6 +599,76 @@ class SourceAccessTests(unittest.TestCase):
                     render(rejection.exception, allowed=frozenset({Sensitivity.INPUT}))
                 )
 
+    def test_scoped_raw_uploads_use_their_own_bytes_and_size(self):
+        uploads = {'plain': b'x'}
+
+        for member_contents in (None, b'x'):
+            archive_bytes = BytesIO()
+
+            with ZipFile(archive_bytes, 'w') as archive:
+                if member_contents is not None:
+                    archive.writestr('member', member_contents)
+
+            uploads['empty_zip' if member_contents is None else 'zip'] = archive_bytes.getvalue()
+
+        with TemporaryDirectory() as directory:
+            for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
+                for (upload_ref, contents) in uploads.items():
+                    for root_ref in ('plain', upload_ref):
+                        with self.subTest(access_type=access_type, upload_ref=upload_ref, root_ref=root_ref):
+                            access = access_type(uploads, *arguments, max_scope_bytes=len(contents))
+                            source = SourceRef(upload_ref)
+
+                            with access.scope_reader(SourceRef(root_ref)) as reader:
+                                self.assertEqual(contents, reader.read(source).contents)
+
+                                with self.assertRaises(ScopeLimitError):
+                                    reader.read(source)
+
+                    with self.subTest(access_type=access_type, oversized_upload=upload_ref):
+                        access = access_type(uploads, *arguments, max_scope_bytes=len(contents) - 1)
+
+                        with access.scope_reader(SourceRef('plain')) as reader:
+                            with patch.object(
+                                access,
+                                'read',
+                                side_effect=AssertionError(
+                                    f'{len(contents)=} exceeds {access.max_scope_bytes=} before opening {upload_ref=}'
+                                ),
+                            ):
+                                with self.assertRaises(ScopeLimitError):
+                                    reader.read(SourceRef(upload_ref))
+
+    def test_scoped_raw_zip_reads_do_not_apply_member_inspection_limits(self):
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, 'w', compression=ZIP_DEFLATED) as archive:
+            archive.writestr('large-member', b'x' * 4096)
+
+        contents = archive_bytes.getvalue()
+
+        with TemporaryDirectory() as directory:
+            for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
+                with self.subTest(access_type=access_type):
+                    access = access_type(
+                        {'anchor': b'x', 'archive': contents},
+                        *arguments,
+                        max_scope_bytes=len(contents),
+                        max_members=0,
+                        max_listing_bytes=0,
+                        max_directory_bytes=0,
+                    )
+
+                    source = SourceRef('archive')
+
+                    self.assertEqual(contents, access.read(source).contents)
+
+                    with access.scope_reader(SourceRef('anchor')) as reader:
+                        self.assertEqual(contents, reader.read(source).contents)
+
+                        with self.assertRaises(ScopeLimitError):
+                            reader.read(source)
+
     def test_maximum_zip_inventory_accepts_the_last_member(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
