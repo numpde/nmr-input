@@ -365,8 +365,8 @@ class SnapshotAccess:
 
                 raise InputReadError(t'Cannot inspect this ZIP: its directory exceeds the index budget. {directory_bytes=}, {max_directory_bytes=}.')
 
-            directory_end = end_record[zipfile._ECD_LOCATION]
-            directory_start = directory_end - directory_bytes
+            directory_start = sum(zipfile._handle_prepended_data(end_record))
+            directory_end = directory_start + directory_bytes
 
             if directory_start < 0:
                 raise BadZipFile('Bad offset for central directory')

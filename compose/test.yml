@@ -31,6 +31,19 @@ x-test-suites: &test-suites
   package:
     <<: *package-test
     command: [-B, /run_package.py, build]
+  source-access:
+    <<: *package-test
+    mem_limit: 512m
+    memswap_limit: 512m
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /work/src:/work
+      HOME: /tmp
+    volumes:
+      - ${TEST_CHECKOUT:?}/src:/work/src:ro
+      - ${TEST_CHECKOUT:?}/tests:/work/tests:ro
+    command: [-B, /shared-test-suite.py, /work/tests, --top-level, /work, --pattern, test_source_access.py, --workers, "${TEST_WORKERS:?}"]
   operator:
     image: ${TEST_IMAGE:?}
     user: "${TEST_UID:?}:${TEST_GID:?}"

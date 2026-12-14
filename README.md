@@ -118,6 +118,15 @@ extra fields and comments, before decoding. The listing limit measures UTF-8 JSO
 member metadata and does not block an exact known-member read. Consumers retain
 their own limits for the complete encoded response they send over the wire.
 
+The `minimum` profile checks archive access on Python 3.14.0 using the same
+source-access regressions as the current package runtime. After acquiring the
+declared images and locked dependencies, run it offline with:
+
+```bash
+make test PROFILE=minimum TEST_SUITE=source-access TEST_WORKERS=1 \
+  DOCKER_CONTEXT=<context> WHEELHOUSE=<cache-dir>
+```
+
 ```python
 from pathlib import Path
 from tempfile import TemporaryDirectory
