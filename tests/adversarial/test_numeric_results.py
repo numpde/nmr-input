@@ -7,12 +7,61 @@ import warnings
 from zipfile import ZipFile
 
 from nmr_diagnostics import Sensitivity, render
-from nmr_input.errors import InputReadError
+from nmr_input.errors import InputReadError, SpectrumReadError
 from nmr_input.inspection import InspectionIssue
 from tests.helpers import InputCase, specimen
 
 
 class NumericResultTests(InputCase):
+    def test_selected_fid_sampling_underflow_keeps_its_native_cause(self):
+        parameters = specimen('bruker-acqus.txt').read_text()
+        parameters = parameters.replace('##$SFO1= 400\n', '##$SFO1= 1e-308\n').replace('##$SW= 10\n', '##$SW= 1e-308\n')
+
+        self.archive(
+            [
+                ('sample/fid', specimen('bruker-fid.bin').read_bytes()),
+                ('sample/acqus', parameters),
+            ]
+        )
+
+        selected = self.one(self.discover(), 'fid')
+
+        with self.assertRaises(SpectrumReadError) as rejection:
+            self.decode(selected, processing='auto')
+
+        self.assertIsInstance(rejection.exception.__cause__, ZeroDivisionError)
+        issue = InspectionIssue(selected.sources[0], rejection.exception)
+
+        self.assert_safe_issue(issue)
+        reason = self.issue_text(issue)
+
+        self.assertIn('sampling', reason)
+        self.assertIn('sweep_ppm=', reason)
+        self.assertIn('frequency_mhz=', reason)
+        self.assertNotIn('1e-308', render(issue.diagnostic, allowed=frozenset({Sensitivity.PUBLIC})))
+
+    def test_fid_sampling_underflow_keeps_healthy_discovery_siblings(self):
+        contents = specimen('fid.jdx').read_text()
+        contents = contents.replace('##$BF1=400\n', '##$BF1=1e-308\n').replace('##$SW=12\n', '##$SW=1e-308\n')
+
+        self.archive(
+            [
+                ('broken.jdx', contents),
+                ('healthy.jdx', specimen('alternate.jdx').read_bytes()),
+            ]
+        )
+
+        inventory = self.discover()
+
+        self.assertFalse(inventory.complete)
+        self.assertEqual('healthy.jdx', self.one(inventory).sources[0].member)
+        (issue,) = inventory.issues
+
+        self.assertEqual('broken.jdx', issue.source.member)
+        self.assert_safe_issue(issue)
+        self.assertIn('sampling', self.issue_text(issue))
+        self.assertIn('ZeroDivisionError', self.issue_text(issue))
+
     def test_selected_decoding_refuses_nonfinite_results_across_formats(self):
         cases = []
         stored_state = json.loads(specimen('stored-shift.nmrium').read_bytes())

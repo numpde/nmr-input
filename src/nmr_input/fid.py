@@ -20,12 +20,17 @@ def process_jcamp_fid(path: str | Path) -> tuple[SourceSpectrum, bool]:
             warnings.simplefilter("ignore", UserWarning)
             (parameters, decoded) = ng.jcampdx.read(Path(path))
     except (AttributeError, IndexError, TypeError, ValueError) as error:
-        raise SpectrumReadError("Cannot process this JCAMP-DX FID because its complex data could not be decoded") from error
+        raise SpectrumReadError(
+            "Cannot process this JCAMP-DX FID because its complex data could not be decoded"
+        ) from error
 
     if (
         (not isinstance(decoded, list)) or
         (len(decoded) != 2) or
-        any((not isinstance(channel, np.ndarray) or (channel.ndim != 1)) for channel in decoded)
+        any(
+            (not isinstance(channel, np.ndarray) or (channel.ndim != 1))
+            for channel in decoded
+        )
     ):
         raise SpectrumReadError("Cannot process this JCAMP-DX FID because it does not contain one complex trace")
 
@@ -81,12 +86,27 @@ def process_complex_fid(
     ):
         raise SpectrumReadError("Cannot process this FID because its sweep width, frequency or reference is invalid")
 
-    dwell_seconds = 1 / (sweep_ppm * frequency_mhz)
+    try:
+        dwell_seconds = 1 / (sweep_ppm * frequency_mhz)
+    except ZeroDivisionError as cause:
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            raise SpectrumReadError(
+                t"Cannot process this FID: {sweep_ppm=} and {frequency_mhz=} "
+                t"underflow when calculating its sampling interval."
+            ) from cause
+
     window = np.exp(-np.pi * dwell_seconds * np.arange(real.size, dtype=np.float64))
     transformed = np.fft.fftshift(np.fft.fft((real + 1j * imaginary) * window, real.size * 2))
     phase = _positive_phase_angle(transformed.real, transformed.imag)
     phased = transformed * np.exp(-1j * np.deg2rad(phase))
-    magnitude = (float(np.max(phased.real)) > 0) and ((-float(np.min(phased.real))) > (0.2 * float(np.max(phased.real))))
+
+    magnitude = (
+        (float(np.max(phased.real)) > 0) and
+        (
+            (-float(np.min(phased.real))) > (0.2 * float(np.max(phased.real)))
+        )
+    )
+
     intensities = np.abs(phased) if magnitude else phased.real
 
     ppm = np.linspace(
@@ -134,7 +154,9 @@ def _number(parameters: dict, parameter_name: str) -> float:
     try:
         value = float(values[0])
     except ValueError as error:
-        raise SpectrumReadError(t"Cannot process this JCAMP-DX FID because {parameter_name=} is not numeric.") from error
+        raise SpectrumReadError(
+            t"Cannot process this JCAMP-DX FID because {parameter_name=} is not numeric."
+        ) from error
 
     if not np.isfinite(value):
         raise SpectrumReadError(t"Cannot process this JCAMP-DX FID because {parameter_name=} is not finite.")
