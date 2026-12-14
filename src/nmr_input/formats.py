@@ -694,6 +694,16 @@ def decode_representation(
     else:
         raise InputReadError("Cannot execute this representation: its decoder is unavailable")
 
+    if not (np.all(np.isfinite(spectrum.ppm)) and np.all(np.isfinite(spectrum.intensities))):
+        nonfinite_shift_count = int(np.count_nonzero(~np.isfinite(spectrum.ppm)))
+        nonfinite_intensity_count = int(np.count_nonzero(~np.isfinite(spectrum.intensities)))
+
+        with sensitivity(Sensitivity.INPUT, independent=True):
+            raise InputReadError(
+                t"Cannot decode this spectrum: {nonfinite_shift_count=}, {nonfinite_intensity_count=}. "
+                t"Chemical shifts and intensities must be finite."
+            )
+
     return DecodedSpectrum(spectrum, from_fid, magnitude)
 
 

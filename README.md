@@ -195,12 +195,14 @@ narrow the source scope or request missing companions. Resolution returns the
 selected `representation` and verified `reads`, including source digests.
 Processing choices are `as_stored` and `auto`. FIDs require explicit processing;
 stored NMRium shifts are replayed once. The decoded result retains source-domain
-ppm and intensities, plus `from_fid` and `magnitude`. Preserve the inventory
-metadata, selected sources, requested processing and these resulting facts in
-the consumer's preparation record. `Inventory` and `Representation` keep their
-identity fields in frozen dataclasses and tuples. Their scientific metadata is a
-detached, caller-owned dictionary; editing it cannot alter private selection
-claims. Consumers snapshot the whole result before retention or transport.
+ppm and intensities, plus `from_fid` and `magnitude`. Selected dense decoding
+raises `InputReadError` if its resulting ppm or intensities are nonfinite.
+Preserve the inventory metadata, selected sources, requested processing and
+these resulting facts in the consumer's preparation record. `Inventory` and
+`Representation` keep their identity fields in frozen dataclasses and tuples.
+Their scientific metadata is a detached, caller-owned dictionary; editing it
+cannot alter private selection claims. Consumers snapshot the whole result
+before retention or transport.
 
 Each issue retains its `SourceRef` and a frozen shared `DiagnosticSnapshot`.
 Expected decoder failures keep their useful facts and causal chain; issue-only
