@@ -1,17 +1,159 @@
 """Release policy binds public artifacts to installed qualification evidence."""
 
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import nullcontext
 from unittest.mock import patch
 import zipfile
 
+from hub import work
 from infrastructure import release
 
 
 class PublicationTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('git'), 'The complete host-controller proof needs a Git-enabled checker')
+    def test_published_listing_failure_retries_without_remote_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_workspace:
+            workspace = Path(temporary_workspace)
+            checkout = workspace / 'checkout'
+
+            checkout.mkdir()
+            candidate = self.prepared_candidate(checkout)
+            source_root = Path(__file__).resolve().parents[2]
+
+            for relative in ('infrastructure/release.py', 'make/release.sh'):
+                destination = checkout / relative
+
+                destination.parent.mkdir(exist_ok=True)
+                shutil.copyfile(source_root / relative, destination)
+
+            (checkout / '.gitignore').write_text('candidate/\n'
+                'tmp/\n'
+                'simple/\n')
+
+            hub_root = Path(work.__file__).resolve().parents[1]
+
+            (checkout / 'hub').mkdir()
+            shutil.copyfile(source_root / 'hub/release.json', checkout / 'hub/release.json')
+
+            def git(*arguments):
+                return (
+                    subprocess
+                    .check_output(
+                        ['git', '-C', str(checkout), *arguments],
+                        text=True,
+                        stderr=subprocess.PIPE
+                    )
+                    .strip()
+                )
+
+            git('init', '--initial-branch=main')
+            git('config', 'user.name', 'Publication fixture')
+            git('config', 'user.email', 'fixture@example.invalid')
+            git('remote', 'add', 'origin', 'https://github.com/owner/nmr-input.git')
+            git_remote = workspace / 'git-remote'
+
+            subprocess.run(['git', 'init', '--bare', str(git_remote)], check=True, capture_output=True)
+            git('config', f'url.{git_remote.as_uri()}.insteadOf', 'https://github.com/owner/nmr-input.git')
+            git('add', '.')
+            git('commit', '-m', 'Qualify fixture source')
+            revision = git('rev-parse', 'HEAD')
+            candidate_record = candidate / 'artifacts/release.json'
+
+            candidate_record.write_text(
+                json.dumps(json.loads(candidate_record.read_text()) | {'source_revision': revision})
+            )
+
+            (candidate / 'sha256.json').write_text(
+                json.dumps(
+                    {
+                        str(path.relative_to(candidate)): release.digest(path)
+                        for path in candidate.rglob('*')
+                        if path.is_file() and (path.name != 'sha256.json')
+                    }
+                )
+            )
+
+            remote = workspace / 'github'
+
+            remote.mkdir()
+            commands = workspace / 'bin'
+
+            commands.mkdir()
+            (commands / 'gh').symlink_to(Path(__file__).parent / 'fixtures/github_cli.py')
+            (commands / 'git').symlink_to(Path(__file__).parent / 'fixtures/github_cli.py')
+
+            environment = os.environ | {
+                'PATH': os.pathsep.join((str(commands), os.environ['PATH'])),
+                'HUB_RELEASE_ROOT': str(hub_root),
+                'HUB_RELEASE_PIN': (checkout / 'hub/release.json').read_text(),
+                'HUB_CHECKOUT_ROOT': str(checkout),
+                'REPRO_TAG': 'v0.1.0',
+                'PUBLICATION_TEST_REMOTE': str(remote),
+                'PUBLICATION_TEST_GIT': shutil.which('git'),
+            }
+
+            def publish():
+                return subprocess.run(
+                    ['bash', str(checkout / 'make/release.sh'), 'publish', '', '', str(candidate)],
+                    cwd=checkout,
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                )
+
+            listing = checkout / 'simple/nmr-input.html'
+
+            listing.mkdir(parents=True)
+            failed = publish()
+
+            self.assertEqual(2, failed.returncode, failed.stderr)
+            self.assertIn('is public', failed.stderr)
+            self.assertIn(f'ARTIFACTS={candidate}', failed.stderr)
+            self.assertFalse(json.loads((remote / 'release.json').read_text())['draft'])
+            self.assertTrue(listing.is_dir())
+            self.assertEqual([], list(checkout.glob('tmp/*_package-publish.in-progress')))
+            listing.rmdir()
+            (remote / 'calls.jsonl').write_text('')
+            resumed = publish()
+
+            self.assertEqual(0, resumed.returncode, resumed.stderr)
+            self.assertEqual((candidate / 'artifacts/nmr_input-0.1.0-simple.html').read_bytes(), listing.read_bytes())
+            calls = [json.loads(line) for line in (remote / 'calls.jsonl').read_text().splitlines()]
+
+            self.assertTrue(
+                all(
+                    (((call[0] == 'api') and ('--method' not in call)) or (call[:2] == ['release', 'download']))
+                    for call in calls
+                ),
+                msg=f'{calls=} must contain only release reads',
+            )
+
+            listing.write_bytes(b'previous release')
+            (remote / 'assets/nmr_input-0.1.0-py3-none-any.whl').write_bytes(b'changed remote wheel')
+            (remote / 'calls.jsonl').write_text('')
+            refused = publish()
+
+            self.assertNotEqual(0, refused.returncode, refused.stderr)
+            self.assertIn('release assets differ', refused.stderr)
+            self.assertEqual(b'previous release', listing.read_bytes())
+            calls = [json.loads(line) for line in (remote / 'calls.jsonl').read_text().splitlines()]
+
+            self.assertTrue(
+                all(
+                    (((call[0] == 'api') and ('--method' not in call)) or (call[:2] == ['release', 'download']))
+                    for call in calls
+                ),
+                msg=f'{calls=} must not replace changed public assets',
+            )
+
     def prepared_candidate(self, checkout: Path) -> Path:
         (checkout / 'pyproject.toml').write_text('[project]\n'
             'version="0.1.0"\n')
@@ -220,7 +362,7 @@ class PublicationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_checkout:
             remote_observations = Path(temporary_checkout)
 
-            (remote_observations / 'releases.json').write_text('[[{"tag_name":"v0.1.0"}]]')
+            (remote_observations / 'releases.json').write_text('[[{"tag_name":"v0.1.0","draft":true}]]')
             (remote_observations / 'tags').write_text('')
 
             with self.assertRaisesRegex(ValueError, 'never replaced'):
@@ -228,7 +370,70 @@ class PublicationTests(unittest.TestCase):
                     release_inventory=remote_observations / 'releases.json',
                     remote_tags=remote_observations / 'tags',
                     release_tag='v0.1.0',
+                    source_revision='a' * 40,
+                    captured_candidate=remote_observations,
                 )
+
+    def test_published_repair_requires_the_qualified_source_and_release_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_checkout:
+            checkout = Path(temporary_checkout)
+            candidate = self.prepared_candidate(checkout)
+
+            remote_release = {
+                'tag_name': 'v0.1.0',
+                'draft': False,
+                'name': 'nmr-input 0.1.0',
+                'body': 'Initial release.\n',
+            }
+
+            inventory = checkout / 'releases.json'
+            tags = checkout / 'tags'
+            expected_tag = f'{"a" * 40}\trefs/tags/v0.1.0\n'
+
+            inventory.write_text(json.dumps([[remote_release]]))
+            tags.write_text(expected_tag)
+
+            arguments = dict(
+                release_inventory=inventory,
+                remote_tags=tags,
+                release_tag='v0.1.0',
+                source_revision='a' * 40,
+                captured_candidate=candidate,
+            )
+
+            self.assertEqual('published', release.admit_remote(**arguments))
+
+            for changed_field in ('draft', 'name', 'body'):
+                with self.subTest(changed_field=changed_field):
+                    changed_release = remote_release | {changed_field: True if changed_field == 'draft' else 'changed'}
+
+                    inventory.write_text(json.dumps([[changed_release]]))
+
+                    with self.assertRaises(ValueError):
+                        release.admit_remote(**arguments)
+
+            inventory.write_text(json.dumps([[remote_release]]))
+            tags.write_text(expected_tag.replace('a' * 40, 'b' * 40))
+
+            with self.assertRaisesRegex(ValueError, 'remote tag'):
+                release.admit_remote(**arguments)
+
+    def test_listing_replacement_preserves_previous_bytes_on_failure_and_can_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_checkout:
+            checkout = Path(temporary_checkout)
+            candidate = self.prepared_candidate(checkout)
+            listing = checkout / 'simple/nmr-input.html'
+
+            listing.parent.mkdir()
+            listing.write_bytes(b'previous release')
+
+            with patch('pathlib.Path.replace', side_effect=OSError('disk write failed')), self.assertRaises(OSError):
+                release.project_listing(captured_candidate=candidate, package_source=checkout)
+
+            self.assertEqual(b'previous release', listing.read_bytes())
+            self.assertEqual([listing], list(listing.parent.iterdir()))
+            release.project_listing(captured_candidate=candidate, package_source=checkout)
+            self.assertEqual((candidate / 'artifacts/nmr_input-0.1.0-simple.html').read_bytes(), listing.read_bytes())
 
     def test_failed_draft_readback_cannot_publish(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_checkout:
@@ -238,5 +443,5 @@ class PublicationTests(unittest.TestCase):
             (prepared_candidate / 'downloaded').mkdir()
             (prepared_candidate / 'downloaded/wrong').write_bytes(b'wrong')
 
-            with self.assertRaisesRegex(ValueError, 'draft differs'):
+            with self.assertRaisesRegex(ValueError, 'release assets differ'):
                 release.verify_download(prepared_candidate)

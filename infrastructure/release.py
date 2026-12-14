@@ -3,10 +3,12 @@
 import hashlib
 import html
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sys
+import tempfile
 import tomllib
 import zipfile
 
@@ -313,18 +315,72 @@ def admit_candidate(
         raise ValueError('Prepared release notes differ from the committed authored note.')
 
 
-def admit_remote(*, release_inventory: Path, remote_tags: Path, release_tag: str) -> None:
+def admit_remote(
+    *,
+    release_inventory: Path,
+    remote_tags: Path,
+    release_tag: str,
+    source_revision: str,
+    captured_candidate: Path,
+) -> str:
     release_pages = json.loads(release_inventory.read_text())
 
-    if any(
-        (published_release['tag_name'] == release_tag)
+    matching_releases = [
+        published_release
         for release_page in release_pages
         for published_release in release_page
-    ):
-        raise ValueError(f'Release {release_tag} already exists; existing assets are never replaced.')
+        if published_release['tag_name'] == release_tag
+    ]
 
-    if remote_tags.read_text().strip():
+    observed_tag = remote_tags.read_text().strip()
+
+    if matching_releases:
+        (published_release,) = matching_releases
+
+        if published_release['draft']:
+            raise ValueError(f'Cannot resume {release_tag=}: its draft must be inspected. Existing assets are never replaced.')
+
+        if observed_tag != f'{source_revision}\trefs/tags/{release_tag}':
+            raise ValueError(f'Cannot repair the listing for {release_tag=}: its remote tag must identify {source_revision=}.')
+
+        if (
+            (published_release['name'] != f'nmr-input {release_tag.removeprefix("v")}') or
+            (
+                published_release['body'] != (captured_candidate / 'release-notes.md').read_text()
+            )
+        ):
+            raise ValueError(f'Cannot repair the listing for {release_tag=}: published metadata differs from the reviewed candidate.')
+
+        return 'published'
+
+    if observed_tag:
         raise ValueError(f'Remote tag {release_tag} already exists; inspect it before publishing.')
+
+    return 'new'
+
+
+def project_listing(*, captured_candidate: Path, package_source: Path) -> None:
+    """Replace the local index only after its complete bytes are written."""
+    version = json.loads((captured_candidate / 'artifacts/release.json').read_text())['version']
+    listing = package_source / 'simple/nmr-input.html'
+
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    (descriptor, temporary_name) = tempfile.mkstemp(prefix='.nmr-input.', dir=listing.parent)
+    temporary = Path(temporary_name)
+
+    try:
+        with (
+            os.fdopen(descriptor, 'wb') as output,
+            open_regular_file(
+                captured_candidate / f'artifacts/nmr_input-{version}-simple.html',
+            ) as source,
+        ):
+            shutil.copyfileobj(source, output)
+            os.fchmod(output.fileno(), 0o644)
+
+        temporary.replace(listing)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def verify_download(captured_candidate: Path) -> None:
@@ -347,7 +403,7 @@ def verify_download(captured_candidate: Path) -> None:
             for release_artifact in upload_assets
         )
     ):
-        raise ValueError('Uploaded draft differs from the qualified files; the draft is retained for inspection.')
+        raise ValueError('Downloaded release assets differ from the qualified files; retained evidence requires inspection.')
 
 
 def main(phase_arguments: list[str]) -> None:
@@ -406,14 +462,20 @@ def main(phase_arguments: list[str]) -> None:
                 release_tag=release_tag,
                 repository_slug=repository_slug,
             )
-        case ['remote', release_inventory, remote_tags, release_tag]:
-            admit_remote(
+        case ['remote', release_inventory, remote_tags, release_tag, source_revision, captured_candidate]:
+            state = admit_remote(
                 release_inventory=Path(release_inventory),
                 remote_tags=Path(remote_tags),
-                release_tag=release_tag
+                release_tag=release_tag,
+                source_revision=source_revision,
+                captured_candidate=Path(captured_candidate),
             )
+
+            print(state)
         case ['download', captured_candidate]:
             verify_download(Path(captured_candidate))
+        case ['listing', captured_candidate, package_source]:
+            project_listing(captured_candidate=Path(captured_candidate), package_source=Path(package_source))
         case _:
             raise ValueError('Choose one complete nmr-input release admission phase.')
 

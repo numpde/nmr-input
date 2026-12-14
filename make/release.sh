@@ -13,7 +13,11 @@ if [[ $action == build || $action == prepare ]]; then
     bash "$tools/test.sh" "$root" "$NMR_SELECTED_DOCKER_ENDPOINT" minimum source-access 'test_source_access.py' 1
 fi
 source "$tools/container_operation.sh"
-operation_begin --exclusive "$root" "package-$action" package release.json
+if [[ $action == publish ]]; then
+    operation_begin --host --exclusive "$root" "package-$action" package release.json
+else
+    operation_begin --exclusive "$root" "package-$action" package release.json
+fi
 run=$operation_record_run
 mkdir -m 700 -- "$run/outputs"
 operation_call 'inspect source cleanliness' 30 stdio git -C "$root" status --porcelain > "$run/inputs/source-status"
@@ -87,22 +91,33 @@ case $action in
         operation_call 'list existing releases' 120 stdio gh api --paginate --slurp "repos/$repository/releases" > "$run/inputs/releases.json"
         operation_call 'inspect existing release tag' 120 stdio git -C "$root" ls-remote --tags \
             "https://github.com/$repository.git" "refs/tags/$tag" > "$run/inputs/tags"
-        operation_call 'admit new public identity' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
-            "$captured/infrastructure/release.py" remote "$run/inputs/releases.json" "$run/inputs/tags" "$tag"
+        operation_call 'admit remote publication state' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
+            "$captured/infrastructure/release.py" remote "$run/inputs/releases.json" "$run/inputs/tags" "$tag" \
+            "$operation_source_revision" "$snapshot" > "$run/inputs/publication-state"
+        read -r publication_state < "$run/inputs/publication-state"
         release_source_unchanged
-        operation_call --effect 'publish immutable release tag' 120 stdio git -C "$root" push origin "$operation_source_revision:refs/tags/$tag"
-        operation_effect_pending=false
-        assets=("$snapshot"/artifacts/* "$snapshot/qualification.log")
-        operation_call --effect 'create reviewed release draft' 120 stdio gh release create "$tag" --repo "$repository" \
-            --verify-tag --draft --title "nmr-input ${tag#v}" --notes-file "$snapshot/release-notes.md" "${assets[@]}"
-        operation_effect_pending=false
-        operation_call 'read back draft assets' 120 stdio gh release download "$tag" --repo "$repository" --dir "$snapshot/downloaded"
-        operation_call 'verify public draft bytes' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B "$captured/infrastructure/release.py" download "$snapshot"
-        operation_call --effect 'publish verified release' 120 stdio gh release edit "$tag" --repo "$repository" --draft=false
-        operation_effect_pending=false
-        mkdir -p -- "$root/simple"
-        cp -- "$snapshot/artifacts/nmr_input-${tag#v}-simple.html" "$root/simple/nmr-input.html"
-        printf 'Published %s %s. Commit simple/nmr-input.html.\n' "$repository" "$tag" >&2
+        if [[ $publication_state == new ]]; then
+            operation_call --effect 'publish immutable release tag' 120 stdio git -C "$root" push origin "$operation_source_revision:refs/tags/$tag"
+            operation_effect_pending=false
+            assets=("$snapshot"/artifacts/* "$snapshot/qualification.log")
+            operation_call --effect 'create reviewed release draft' 120 stdio gh release create "$tag" --repo "$repository" \
+                --verify-tag --draft --title "nmr-input ${tag#v}" --notes-file "$snapshot/release-notes.md" "${assets[@]}"
+            operation_effect_pending=false
+        fi
+        operation_call 'read back release assets' 120 stdio gh release download "$tag" --repo "$repository" --dir "$snapshot/downloaded"
+        operation_call 'verify downloaded release bytes' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B "$captured/infrastructure/release.py" download "$snapshot"
+        if [[ $publication_state == new ]]; then
+            operation_call --effect 'publish verified release' 120 stdio gh release edit "$tag" --repo "$repository" --draft=false
+            operation_effect_pending=false
+        fi
+        if ! operation_call 'update published package listing' 30 stdio env PYTHONPATH="$acquisition" python3 -S -B \
+            "$captured/infrastructure/release.py" listing "$snapshot" "$root"; then
+            printf 'Release %s is public, but updating the local listing failed. Retry this publish/release command to verify the release and repair the listing. Retained listing: %q\n' \
+                "$tag" "$snapshot/artifacts/nmr_input-${tag#v}-simple.html" >&2
+            printf 'Retry: make -C %q publish/release TAG=%q ARTIFACTS=%q\n' "$root" "$tag" "$selection" >&2
+            exit 2
+        fi
+        printf 'Verified public release %s %s. Commit simple/nmr-input.html.\n' "$repository" "$tag" >&2
         ;;
     *) printf 'Unknown package action: %s\n' "$action" >&2; exit 2 ;;
 esac

@@ -49,8 +49,7 @@ and use a clean checkout with the intended GitHub `origin` configured.
 make publish/prepare TAG=vX.Y.Z \
   DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
 # Review the candidate and its qualification log before explicitly publishing:
-make publish/release TAG=vX.Y.Z ARTIFACTS=/path/to/reviewed-run/outputs \
-  DOCKER_CONTEXT=science
+make publish/release TAG=vX.Y.Z ARTIFACTS=/path/to/reviewed-run/outputs
 ```
 
 Preparation captures the committed checkout in a dated shared operation under
@@ -62,6 +61,12 @@ downloads and compares every uploaded asset, then publishes. Existing releases
 and tags are not replaced. A failed upload or comparison leaves the draft for
 inspection. After publication, commit the generated `simple/nmr-input.html`;
 consumers can pin that listing's Git revision with Wheelhouse.
+
+Publication uses host tools and needs no Docker context. If updating the local
+listing fails after publication, retry the same command with the original
+prepared `ARTIFACTS` directory. It verifies the existing public release and its
+downloaded assets before replacing the listing. It never rewrites remote assets.
+Drafts, incomplete publication and changed public artifacts still require inspection.
 
 ## Layout
 

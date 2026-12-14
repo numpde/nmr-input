@@ -3,4 +3,4 @@ publish/prepare: contracts/environment ## Qualify a clean committed TAG into a d
 	@$(provider_inputs); pool=$$(choose WHEELHOUSE); tag=$$(choose TAG); exec bash "$(REPOSITORY_ROOT)/make/release.sh" prepare "$$NMR_SELECTED_DOCKER_ENDPOINT" "$$pool" "$$tag"
 
 publish/release: ## Publish reviewed ARTIFACTS through a verified immutable GitHub draft.
-	@$(provider_inputs); tag=$$(choose TAG); artifacts=$$(choose ARTIFACTS); export REPRO_TAG="$$tag"; exec bash "$(REPOSITORY_ROOT)/make/release.sh" publish "$$NMR_SELECTED_DOCKER_ENDPOINT" '' "$$artifacts"
+	@source "$(provider_tools)/operator.sh" "$(REPOSITORY_ROOT)"; tag=$$(choose TAG); artifacts=$$(choose ARTIFACTS); export REPRO_TAG="$$tag"; exec bash "$(REPOSITORY_ROOT)/make/release.sh" publish '' '' "$$artifacts"
