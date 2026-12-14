@@ -685,7 +685,14 @@ def decode_representation(
             path.write_bytes(by_role["resource"].contents)
             spectrum = read_jcamp_spectrum(path)
 
-        shift = _nmrium_shift(by_role["state"].contents, index)
+        try:
+            stored_spectrum = _nmrium_state(by_role["state"].contents)["data"]["spectra"][index]
+        except (TypeError, KeyError, IndexError) as error:
+            raise InputReadError(
+                "Cannot execute this NMRium representation: its stored processing is unavailable"
+            ) from error
+
+        shift = _nmrium_shift(stored_spectrum)
 
         if shift:
             spectrum = SourceSpectrum(ppm=spectrum.ppm + shift, intensities=spectrum.intensities)
@@ -1301,21 +1308,12 @@ def _nmrium_spectrum(contents: bytes, index: int):
     if (x.size < 2) or (x.size != intensities.size):
         raise InputReadError("Cannot execute this NMRium representation: its stored spectrum is incomplete")
 
-    shift = _nmrium_shift(contents, index)
+    shift = _nmrium_shift(spectrum)
 
     return SourceSpectrum(ppm=x + shift, intensities=intensities)
 
 
-def _nmrium_shift(contents: bytes, index: int) -> float:
-    state = _nmrium_state(contents)
-
-    try:
-        spectrum = state["data"]["spectra"][index]
-    except (TypeError, KeyError, IndexError) as error:
-        raise InputReadError(
-            "Cannot execute this NMRium representation: its stored processing is unavailable"
-        ) from error
-
+def _nmrium_shift(spectrum: dict) -> float:
     processings = spectrum.get("processings", [])
 
     if type(processings) is not list:
