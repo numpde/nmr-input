@@ -1,6 +1,7 @@
 """Archive members are source identities, never extraction paths."""
 
 from pathlib import Path
+from contextlib import ExitStack
 import errno
 import inspect
 import json
@@ -10,7 +11,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 import warnings
-from zipfile import ZipFile, ZipInfo, ZipExtFile, ZIP_BZIP2, ZIP_LZMA
+from zipfile import BadZipFile, ZipFile, ZipInfo, ZipExtFile, ZIP_BZIP2, ZIP_LZMA, is_zipfile
 from nmr_diagnostics import Sensitivity, render, sensitivity, snapshot
 
 from nmr_input.refs import SourceRef
@@ -253,6 +254,50 @@ class SourceAccessTests(unittest.TestCase):
             access.members("upload:chosen")
 
         self.assertIsInstance(caught.exception.__cause__, NotImplementedError)
+
+    def test_archive_probe_rejections_are_known_input_failures(self):
+        archive_bytes = BytesIO()
+
+        with patch('zipfile.ZIP64_LIMIT', 1), ZipFile(archive_bytes, 'w') as archive:
+            archive.writestr('spectrum.jdx', b'spectrum')
+
+        contents = bytearray(archive_bytes.getvalue())
+
+        struct.pack_into('<I', contents, contents.rindex(b'PK\x06\x07') + 4, 1)
+        source = SourceRef('input')
+        native_probe_rejected = False
+
+        try:
+            is_zipfile(BytesIO(contents))
+        except BadZipFile:
+            native_probe_rejected = True
+
+        with TemporaryDirectory() as directory:
+            for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
+                access = access_type({'input': bytes(contents)}, *arguments)
+
+                for scoped_reader in (False, True):
+                    with self.subTest(access_type=access_type.__name__, scoped_reader=scoped_reader):
+                        try:
+                            with ExitStack() as scope:
+                                entries = (
+                                    scope.enter_context(access.scope_reader(source)).entries
+                                    if scoped_reader
+                                    else access.scope(source)
+                                )
+                        except InputReadError as rejection:
+                            self.assertIsInstance(rejection.__cause__, BadZipFile)
+                        else:
+                            # Native probing may classify invalid archives as raw bytes.
+                            self.assertFalse(native_probe_rejected)
+
+                            self.assertEqual(
+                                [(source, len(contents))],
+                                [
+                                    (entry.source, entry.byte_length)
+                                    for entry in entries
+                                ]
+                            )
 
     def test_forged_low_entry_count_does_not_admit_an_excessive_exact_read(self):
         archive_bytes = BytesIO()

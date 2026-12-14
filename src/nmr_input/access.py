@@ -35,6 +35,14 @@ def _source_limit(name: str, override: int | None) -> int:
     return limit
 
 
+def _is_archive(contents: bytes) -> bool:
+    """Translate ZIP detection refusals at the source-input boundary."""
+    try:
+        return is_zipfile(BytesIO(contents))
+    except BadZipFile as cause:
+        raise InputReadError("Cannot inspect this source scope: ZIP metadata is invalid or unsupported") from cause
+
+
 @dataclass(frozen=True, slots=True)
 class SourceEntry:
     """A source identity and its declared byte length, independent of host paths."""
@@ -170,7 +178,7 @@ class SnapshotAccess:
         with sensitivity(Sensitivity.INPUT, independent=True):
             contents = self._upload(source.upload_ref)
 
-            if (source.member is None) and not is_zipfile(BytesIO(contents)):
+            if (source.member is None) and not _is_archive(contents):
                 entries = (SourceEntry(source, len(contents)),)
 
                 yield ScopeReader(self, source, entries)
@@ -195,7 +203,7 @@ class SnapshotAccess:
 
             return (SourceEntry(source, member_info.file_size),)
 
-        if not is_zipfile(BytesIO(contents)):
+        if not _is_archive(contents):
             return (SourceEntry(source, len(contents)),)
 
         with self._archive(contents) as archive:
