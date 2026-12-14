@@ -11,7 +11,9 @@ import json
 from pathlib import Path
 import stat
 import struct
+import sys
 import tomllib
+import warnings
 import zipfile
 from zipfile import BadZipFile, ZipExtFile, ZipFile, ZipInfo, is_zipfile
 import zlib
@@ -19,6 +21,14 @@ from nmr_diagnostics import Sensitivity, sensitivity
 
 from nmr_input.refs import SourceRef
 from nmr_input.errors import InputReadError
+
+
+try:
+    from compression.zstd import ZstdError
+except ImportError:
+    _ZSTD_DECODING_ERRORS: tuple[type[Exception], ...] = ()
+else:
+    _ZSTD_DECODING_ERRORS = (ZstdError,)
 
 
 @cache
@@ -37,9 +47,10 @@ def _source_limit(name: str, override: int | None) -> int:
 
 def _is_archive(contents: bytes) -> bool:
     """Translate ZIP detection refusals at the source-input boundary."""
+
     try:
         return is_zipfile(BytesIO(contents))
-    except BadZipFile as cause:
+    except (BadZipFile, ValueError) as cause:
         raise InputReadError("Cannot inspect this source scope: ZIP metadata is invalid or unsupported") from cause
 
 
@@ -304,6 +315,18 @@ class SnapshotAccess:
 
     @contextmanager
     def _member_stream(self, archive: ZipFile, member_info: ZipInfo):
+        if (
+            (sys.implementation.name == 'cpython') and
+            (sys.version_info < (3, 14, 8)) and
+            (member_info.compress_type in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA, zipfile.ZIP_ZSTANDARD))
+        ):
+            warnings.warn(
+                'This Python runtime can allocate unbounded decoder output for BZip2, LZMA and Zstandard ZIP members. '
+                'Source byte limits cannot bound that allocation. Python 3.14.8 or later fixes this limitation.',
+                RuntimeWarning,
+                stacklevel=2,
+            )
+
         try:
             stream = archive.open(member_info)
         except (BadZipFile, NotImplementedError, RuntimeError, UnicodeDecodeError) as error:
@@ -528,7 +551,7 @@ def _read_chunk(stream, size: int) -> bytes:
 
     try:
         return stream.read(size)
-    except (BadZipFile, zlib.error, LZMAError, EOFError, OSError) as error:
+    except (BadZipFile, zlib.error, LZMAError, EOFError, OSError, *_ZSTD_DECODING_ERRORS) as error:
         # bz2 reports corrupt compressed data as an errno-less OSError.
         # Translate that form only for ZIP decoding; filesystem errors and
         # unclassified errors from direct-file reads remain operational.

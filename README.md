@@ -118,6 +118,11 @@ extra fields and comments, before decoding. The listing limit measures UTF-8 JSO
 member metadata and does not block an exact known-member read. Consumers retain
 their own limits for the complete encoded response they send over the wire.
 
+On CPython before 3.14.8, BZip2, LZMA and Zstandard ZIP decoders can allocate
+unbounded output before a chunked read returns. Reading these formats emits a
+runtime warning and remains supported. Source byte limits cannot bound that
+native allocation. Updating Python fixes this standard-library limitation.
+
 The `minimum` profile checks archive access on Python 3.14.0 using the same
 source-access regressions as the current package runtime. Package builds and
 release preparation run this check automatically and require its captured source

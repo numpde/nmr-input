@@ -6,12 +6,27 @@ import errno
 import inspect
 import json
 import struct
+import sys
+import zipfile
 from io import BytesIO
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 import warnings
-from zipfile import BadZipFile, ZipFile, ZipInfo, ZipExtFile, ZIP_BZIP2, ZIP_LZMA, is_zipfile
+
+from zipfile import (
+    BadZipFile,
+    ZipFile,
+    ZipInfo,
+    ZipExtFile,
+    ZIP_STORED,
+    ZIP_DEFLATED,
+    ZIP_BZIP2,
+    ZIP_LZMA,
+    ZIP_ZSTANDARD,
+    is_zipfile,
+)
+
 from nmr_diagnostics import Sensitivity, render, sensitivity, snapshot
 
 from nmr_input.refs import SourceRef
@@ -264,40 +279,56 @@ class SourceAccessTests(unittest.TestCase):
         contents = bytearray(archive_bytes.getvalue())
 
         struct.pack_into('<I', contents, contents.rindex(b'PK\x06\x07') + 4, 1)
+        malformed_archives = {'multidisk': bytes(contents)}
+        archive_bytes = BytesIO()
+
+        with ZipFile(archive_bytes, 'w') as archive:
+            archive.writestr('spectrum.jdx', b'spectrum')
+
+        contents = bytearray(archive_bytes.getvalue())
+
+        struct.pack_into('<I', contents, contents.rindex(b'PK\x05\x06') + 12, len(contents) + 1)
+        malformed_archives['negative-directory-offset'] = bytes(contents)
         source = SourceRef('input')
-        native_probe_rejected = False
 
-        try:
-            is_zipfile(BytesIO(contents))
-        except BadZipFile:
-            native_probe_rejected = True
+        for (malformation, contents) in malformed_archives.items():
+            native_probe_rejected = False
 
-        with TemporaryDirectory() as directory:
-            for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
-                access = access_type({'input': bytes(contents)}, *arguments)
+            try:
+                is_zipfile(BytesIO(contents))
+            except (BadZipFile, ValueError):
+                native_probe_rejected = True
 
-                for scoped_reader in (False, True):
-                    with self.subTest(access_type=access_type.__name__, scoped_reader=scoped_reader):
-                        try:
-                            with ExitStack() as scope:
-                                entries = (
-                                    scope.enter_context(access.scope_reader(source)).entries
-                                    if scoped_reader
-                                    else access.scope(source)
+            with TemporaryDirectory() as directory:
+                for (access_type, arguments) in ((SnapshotAccess, ()), (SourceAccess, (Path(directory),))):
+                    access = access_type({'input': contents}, *arguments)
+
+                    for scoped_reader in (False, True):
+                        with self.subTest(
+                            malformation=malformation,
+                            access_type=access_type.__name__,
+                            scoped_reader=scoped_reader
+                        ):
+                            try:
+                                with ExitStack() as scope:
+                                    entries = (
+                                        scope.enter_context(access.scope_reader(source)).entries
+                                        if scoped_reader
+                                        else access.scope(source)
+                                    )
+                            except InputReadError as rejection:
+                                self.assertIsInstance(rejection.__cause__, (BadZipFile, ValueError))
+                            else:
+                                # Native probing may classify invalid archives as raw bytes.
+                                self.assertFalse(native_probe_rejected)
+
+                                self.assertEqual(
+                                    [(source, len(contents))],
+                                    [
+                                        (entry.source, entry.byte_length)
+                                        for entry in entries
+                                    ],
                                 )
-                        except InputReadError as rejection:
-                            self.assertIsInstance(rejection.__cause__, BadZipFile)
-                        else:
-                            # Native probing may classify invalid archives as raw bytes.
-                            self.assertFalse(native_probe_rejected)
-
-                            self.assertEqual(
-                                [(source, len(contents))],
-                                [
-                                    (entry.source, entry.byte_length)
-                                    for entry in entries
-                                ]
-                            )
 
     def test_forged_low_entry_count_does_not_admit_an_excessive_exact_read(self):
         archive_bytes = BytesIO()
@@ -573,7 +604,13 @@ class SourceAccessTests(unittest.TestCase):
             self.assertEqual(b"spectrum", access.read(SourceRef("upload:chosen", member)).contents)
 
     def test_corrupt_compressed_members_are_input_rejections(self):
-        for (compression, offset) in ((ZIP_BZIP2, 0), (ZIP_LZMA, 4)):
+        for (compression, offset) in (
+            (ZIP_STORED, 0),
+            (ZIP_DEFLATED, 0),
+            (ZIP_BZIP2, 0),
+            (ZIP_LZMA, 4),
+            (ZIP_ZSTANDARD, 0),
+        ):
             with self.subTest(compression=compression), TemporaryDirectory() as directory:
                 root = Path(directory)
                 data = BytesIO()
@@ -595,6 +632,64 @@ class SourceAccessTests(unittest.TestCase):
 
                 with self.assertRaises(InputReadError):
                     access.read(source)
+
+    def test_member_reads_report_native_decoder_bounds(self):
+        native_decoder = zipfile._get_decompressor
+        payload = b'x' * 65536
+        decoder_limits = []
+        test_case = self
+        bounded_runtime = (sys.implementation.name != 'cpython') or (sys.version_info >= (3, 14, 8))
+
+        class ObservedDecoder:
+            def __init__(self, decoder):
+                self.decoder = decoder
+
+            def __getattr__(self, attribute_name):
+                return getattr(self.decoder, attribute_name)
+
+            def decompress(self, data, max_length=-1):
+                decoder_limits.append(max_length)
+
+                if bounded_runtime or (compression == ZIP_DEFLATED):
+                    test_case.assertGreater(max_length, 0, msg=f'{max_length=} must bound native decoder output')
+                    test_case.assertLessEqual(max_length, len(payload) + 1)
+
+                return self.decoder.decompress(data) if max_length == -1 else self.decoder.decompress(data, max_length)
+
+        for compression in (ZIP_STORED, ZIP_DEFLATED, ZIP_BZIP2, ZIP_LZMA, ZIP_ZSTANDARD):
+            with self.subTest(compression=compression):
+                archive_bytes = BytesIO()
+
+                with ZipFile(archive_bytes, 'w', compression=compression) as archive:
+                    archive.writestr('spectrum.jdx', payload)
+
+                access = SnapshotAccess({'input': archive_bytes.getvalue()}, max_member_bytes=len(payload))
+
+                decoder_limits.clear()
+
+                with (
+                    warnings.catch_warnings(record=True) as emitted_warnings,
+                    patch(
+                        'zipfile._get_decompressor',
+                        side_effect=lambda method: (
+                            None if method == ZIP_STORED else ObservedDecoder(native_decoder(method))
+                        ),
+                    ),
+                ):
+                    warnings.simplefilter('always')
+                    self.assertEqual(payload, access.read(SourceRef('input', 'spectrum.jdx')).contents)
+
+                affected_codec = (compression in (ZIP_BZIP2, ZIP_LZMA, ZIP_ZSTANDARD))
+
+                if affected_codec and (not bounded_runtime):
+                    self.assertEqual([-1], decoder_limits)
+                    self.assertEqual(1, len(emitted_warnings))
+                    self.assertIs(emitted_warnings[0].category, RuntimeWarning)
+                    self.assertIn('Python 3.14.8', str(emitted_warnings[0].message))
+                else:
+                    self.assertEqual([], emitted_warnings)
+
+                self.assertEqual(compression != ZIP_STORED, bool(decoder_limits))
 
     def test_filesystem_read_errors_are_not_bad_input(self):
         for (stream, error) in (
