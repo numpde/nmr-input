@@ -24,9 +24,13 @@ operate offline with read-only inputs and disposable container storage.
 
 ```sh
 make test/package DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
-make test/operator DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
+make test/operator
 make package/build DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
 ```
+
+The operator suite runs through the SDK host runner with Git. It exercises
+publication and retry with a temporary local remote and a simulated GitHub CLI.
+It needs neither a GitHub login nor the scientific wheel pool.
 
 Build outputs contain the wheel, source archive, metadata, qualification lock,
 source revision, checksums and qualification log. The exact wheel and its source
@@ -71,7 +75,7 @@ Drafts, incomplete publication and changed public artifacts still require inspec
 ## Layout
 
 - `src/nmr_input/`: reusable scientific interpretation and lightweight contracts.
-- `tests/`: package tests; `tests/operator/` checks host workflow behavior.
+- `tests/` holds package tests. `operator_tests/` checks host workflow behavior.
 - `tests/fixtures/<source>/README.md`: authorship, origin and licence for each source.
 - `make/`: explicit command composition; `infrastructure/`: host workflow owners.
 - `containers/package/`: offline artifact build and installed-package tests.

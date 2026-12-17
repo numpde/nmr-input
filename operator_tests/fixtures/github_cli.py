@@ -13,6 +13,8 @@ arguments = sys.argv[1:]
 metadata = remote / 'release.json'
 
 if Path(sys.argv[0]).name == 'git':
+    # The publisher clears inherited Git settings before inspecting its source.
+    os.environ['GIT_ALLOW_PROTOCOL'] = 'file'
     if arguments[-5:] == ['remote', 'get-url', '--push', '--all', 'origin']:
         print('https://github.com/owner/nmr-input.git')
         raise SystemExit(0)

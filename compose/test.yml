@@ -55,27 +55,5 @@ x-test-suites: &test-suites
       - ${TEST_CHECKOUT:?}/src:/work/src:ro
       - ${TEST_CHECKOUT:?}/tests:/work/tests:ro
     command: [-B, /shared-test-suite.py, /work/tests, --top-level, /work, --pattern, test_source_access.py, --workers, "${TEST_WORKERS:?}"]
-  operator:
-    image: ${TEST_IMAGE:?}
-    user: "${TEST_UID:?}:${TEST_GID:?}"
-    network_mode: none
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    working_dir: /work
-    entrypoint: [python]
-    pids_limit: 128
-    cpus: 1
-    mem_limit: 512m
-    memswap_limit: 512m
-    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777"]
-    environment:
-      PYTHONDONTWRITEBYTECODE: "1"
-      PYTHONPATH: /work:/hub
-    volumes:
-      - ${TEST_CHECKOUT:?}:/work:ro
-      - ${TEST_HUB:?The shared test owner supplies captured hub source}:/hub:ro
-    command: [-B, /shared-test-suite.py, /work/tests/operator, --top-level, /work/tests/operator, --pattern, "${TEST_PATTERN:?}", --workers, "${TEST_WORKERS:?}"]
-
 # Normalize runtime grants from the same suites while retaining their metadata.
 services: *test-suites

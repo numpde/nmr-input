@@ -18,13 +18,12 @@ from infrastructure import release
 
 class PublicationTests(unittest.TestCase):
     def test_host_recipe_modules_import_with_the_pinned_sdk(self) -> None:
-        recipe_directory = Path(__file__).resolve().parents[2] / 'infrastructure'
+        recipe_directory = Path(__file__).resolve().parents[1] / 'infrastructure'
 
         for recipe_path in sorted(recipe_directory.rglob('*.py')):
             with self.subTest(recipe_path=recipe_path.relative_to(recipe_directory)):
                 runpy.run_path(str(recipe_path), run_name='host_recipe_import')
 
-    @unittest.skipUnless(shutil.which('git'), 'The complete host-controller proof needs a Git-enabled checker')
     def test_published_listing_failure_retries_without_remote_writes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_workspace:
             workspace = Path(temporary_workspace)
@@ -32,7 +31,7 @@ class PublicationTests(unittest.TestCase):
 
             checkout.mkdir()
             candidate = self.prepared_candidate(checkout)
-            source_root = Path(__file__).resolve().parents[2]
+            source_root = Path(__file__).resolve().parents[1]
 
             for relative in ('infrastructure/release.py', 'make/release.sh'):
                 destination = checkout / relative
@@ -49,11 +48,15 @@ class PublicationTests(unittest.TestCase):
             (checkout / 'hub').mkdir()
             shutil.copyfile(source_root / 'hub/release.json', checkout / 'hub/release.json')
 
+            # Do not inherit credentials, URL rewrites or signing settings.
+            isolated = {'HOME': str(workspace), 'PATH': os.environ['PATH'], 'GIT_CONFIG_NOSYSTEM': '1'}
+
             def git(*arguments):
                 return (
                     subprocess
                     .check_output(
                         ['git', '-C', str(checkout), *arguments],
+                        env=isolated,
                         text=True,
                         stderr=subprocess.PIPE
                     )
@@ -66,7 +69,7 @@ class PublicationTests(unittest.TestCase):
             git('remote', 'add', 'origin', 'https://github.com/owner/nmr-input.git')
             git_remote = workspace / 'git-remote'
 
-            subprocess.run(['git', 'init', '--bare', str(git_remote)], check=True, capture_output=True)
+            git('init', '--bare', str(git_remote))
             git('config', f'url.{git_remote.as_uri()}.insteadOf', 'https://github.com/owner/nmr-input.git')
             git('add', '.')
             git('commit', '-m', 'Qualify fixture source')
@@ -96,7 +99,7 @@ class PublicationTests(unittest.TestCase):
             (commands / 'gh').symlink_to(Path(__file__).parent / 'fixtures/github_cli.py')
             (commands / 'git').symlink_to(Path(__file__).parent / 'fixtures/github_cli.py')
 
-            environment = os.environ | {
+            environment = isolated | {
                 'PATH': os.pathsep.join((str(commands), os.environ['PATH'])),
                 'HUB_RELEASE_ROOT': str(hub_root),
                 'HUB_RELEASE_PIN': (checkout / 'hub/release.json').read_text(),
@@ -105,6 +108,8 @@ class PublicationTests(unittest.TestCase):
                 'PUBLICATION_TEST_REMOTE': str(remote),
                 'PUBLICATION_TEST_GIT': shutil.which('git'),
             }
+            for tool in ('git', 'gh'):
+                self.assertEqual(str(commands / tool), shutil.which(tool, path=environment['PATH']))
 
             def publish():
                 return subprocess.run(

@@ -24,8 +24,8 @@ package/build: contracts/environment ## Build and qualify wheel + sdist offline 
 
 test/package: package/build ## Qualify installed wheel, source rebuild and scientific package tests.
 
-test/operator: ## Run nmr-input release policy tests through the common offline suite owner.
-	@$(provider_inputs); pool=$$(choose WHEELHOUSE); export REPRO_WHEELHOUSE="$$pool"; exec bash "$(provider_tools)/test.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" contracts operator 'test_*.py' 1
+test/operator: ## Check the host publisher against a local Git remote and simulated GitHub.
+	@exec bash "$(provider_tools)/test.sh" --host "$(REPOSITORY_ROOT)" operator_tests "$$REPRO_TEST_PATTERN" "$$REPRO_TEST_WORKERS"
 
 contracts/environment: ## Materialize the separately locked lightweight contract environment offline.
 	@$(provider_inputs); pool=$$(choose WHEELHOUSE); exec bash "$(provider_tools)/image_build.sh" "$(REPOSITORY_ROOT)" "$$NMR_SELECTED_DOCKER_ENDPOINT" contracts "$$pool"
