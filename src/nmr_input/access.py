@@ -1,9 +1,10 @@
 """Bound member access to acquired files without trusting archive output paths."""
 
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
-from functools import cache
+from functools import cache, partial
 from importlib.resources import files
 from io import BytesIO
 from lzma import LZMAError
@@ -99,53 +100,15 @@ class ScopeReader:
         self._members_by_name = members
         self._remaining = access.max_scope_bytes
 
+    def _reserve(self, source: SourceRef, size: int) -> None:
+        if size > self._remaining:
+            raise ScopeLimitError(source, self._access.max_scope_bytes)
+
+        self._remaining -= size
+
     @sensitivity(Sensitivity.INPUT, independent=True)
     def read(self, source: SourceRef) -> ReadSource:
-        (entry, member_info) = self._entry(source)
-
-        if entry.byte_length > self._remaining:
-            raise ScopeLimitError(source, self._access.max_scope_bytes)
-
-        self._remaining -= entry.byte_length
-        read_budget_bytes = entry.byte_length + self._remaining
-
-        try:
-            if member_info is None:
-                source_read = self._access.read(source, scope_bytes=read_budget_bytes)
-            else:
-                source_read = self._access._read_member(
-                    self._archive,
-                    member_info,
-                    source,
-                    read_budget_bytes,
-                )
-        except ScopeLimitError:
-            self._remaining = 0
-
-            raise
-
-        additional_bytes = len(source_read.contents) - entry.byte_length
-
-        if additional_bytes > self._remaining:
-            raise ScopeLimitError(source, self._access.max_scope_bytes)
-
-        self._remaining -= max(0, additional_bytes)
-
-        if member_info is not None:
-            _require_member_length(source_read, member_info)
-
-        return source_read
-
-    def _entry(self, source: SourceRef) -> tuple[SourceEntry, ZipInfo | None]:
-        if (self._archive is not None) and (source.upload_ref == self._root.upload_ref) and (source.member is not None):
-            member_info = self._access._indexed_member(self._members_by_name, source.member)
-
-            return (SourceEntry(source, member_info.file_size), member_info)
-
-        if source.member is None:
-            return (SourceEntry(source, len(self._access._upload(source.upload_ref))), None)
-
-        return (self._access.scope(source)[0], None)
+        return self._access._read(source, scope_bytes=self._remaining, reader=self)
 
 
 class SnapshotAccess:
@@ -237,71 +200,72 @@ class SnapshotAccess:
     def read(self, source: SourceRef, *, scope_bytes: int | None = None) -> ReadSource:
         """Read one admitted object once, enforcing the decoder byte limit."""
 
-        if source.member is not None:
-            with self._archive(self._upload(source.upload_ref)) as archive:
-                member_info = self._member(archive, source.member)
+        return self._read(source, scope_bytes=scope_bytes, reader=None)
 
-                result = self._read_member(archive, member_info, source, scope_bytes)
-
-                _require_member_length(result, member_info)
-
-                return result
-
-        with self.open(source) as stream:
-            return self._read_stream(source, stream, scope_bytes)
-
-    def _read_stream(self, source: SourceRef, stream, scope_bytes: int | None) -> ReadSource:
+    def _read(self, source: SourceRef, *, scope_bytes: int | None, reader: ScopeReader | None) -> ReadSource:
         chunks = []
         bytes_read = 0
         read_budget = self.max_member_bytes if scope_bytes is None else min(self.max_member_bytes, scope_bytes)
 
-        while chunk := _read_chunk(stream, min(64 * 1024, max(1, read_budget + 1 - bytes_read))):
-            bytes_read += len(chunk)
+        with self._open(source, reader) as (stream, declared_bytes):
+            while chunk := _read_chunk(stream, min(64 * 1024, max(1, read_budget + 1 - bytes_read))):
+                bytes_read += len(chunk)
 
-            if bytes_read > self.max_member_bytes:
-                member_budget_bytes = self.max_member_bytes
+                if (reader is not None) and (bytes_read > declared_bytes):
+                    extra_bytes = min(len(chunk), bytes_read - declared_bytes)
+                    reader._remaining = max(0, reader._remaining - extra_bytes)
 
-                raise InputReadError(t"Cannot read the selected source: decoded content exceeds the member limit; {bytes_read=}, {member_budget_bytes=}.")
+                if bytes_read > self.max_member_bytes:
+                    member_budget_bytes = self.max_member_bytes
 
-            if (scope_bytes is not None) and (bytes_read > scope_bytes):
-                raise ScopeLimitError(source, self.max_scope_bytes)
+                    raise InputReadError(t"Cannot read the selected source: decoded content exceeds the member limit; {bytes_read=}, {member_budget_bytes=}.")
 
-            chunks.append(chunk)
+                if (scope_bytes is not None) and (bytes_read > scope_bytes):
+                    raise ScopeLimitError(source, self.max_scope_bytes)
+
+                chunks.append(chunk)
+
+        if bytes_read != declared_bytes:
+            raise InputReadError("Cannot read the selected ZIP member: decoded length differs from its declared size")
 
         contents = b"".join(chunks)
 
         return ReadSource(source, contents, "sha256:" + sha256(contents).hexdigest())
 
-    def _read_member(
-        self,
-        archive: ZipFile | None,
-        member_info: ZipInfo,
-        source: SourceRef,
-        scope_bytes: int | None,
-    ) -> ReadSource:
-        assert archive is not None
-
-        with self._member_stream(archive, member_info) as stream:
-            return self._read_stream(source, stream, scope_bytes)
-
     @contextmanager
     def open(self, source: SourceRef):
         """Open selected bytes, rejecting ambiguous or nonregular ZIP members."""
 
-        with sensitivity(Sensitivity.INPUT, independent=True):
-            contents = self._upload(source.upload_ref)
+        with sensitivity(Sensitivity.INPUT, independent=True), self._open(source, None) as (stream, _):
+            yield stream
 
+    @contextmanager
+    def _open(self, source: SourceRef, reader: ScopeReader | None) -> Iterator[tuple[BytesIO | ZipExtFile, int]]:
+        """Use a scope's index when available and admit size before decoding."""
+
+        with ExitStack() as stack:
             if source.member is None:
-                with BytesIO(contents) as stream:
-                    yield stream
+                contents = self._upload(source.upload_ref)
+                declared_bytes = len(contents)
+                open_stream = partial(BytesIO, contents)
+            else:
+                if (reader is not None) and (reader._archive is not None) and (source.upload_ref == reader._root.upload_ref):
+                    archive = reader._archive
+                    members = reader._members_by_name
+                else:
+                    archive = stack.enter_context(self._archive(self._upload(source.upload_ref)))
+                    members = _member_index(archive.infolist())
 
-                return
+                member_info = self._indexed_member(members, source.member)
+                declared_bytes = member_info.file_size
+                open_stream = partial(self._member_stream, archive, member_info)
 
-            with self._archive(contents) as archive:
-                member_info = self._member(archive, source.member)
+            if reader is not None:
+                # A failed decoder still spends its declaration.
+                reader._reserve(source, declared_bytes)
 
-                with self._member_stream(archive, member_info) as stream:
-                    yield stream
+            with open_stream() as stream:
+                yield (stream, declared_bytes)
 
     @contextmanager
     def _member_stream(self, archive: ZipFile, member_info: ZipInfo):
@@ -424,9 +388,6 @@ class SnapshotAccess:
 
                 stream.seek(next_header)
 
-    def _member(self, archive: ZipFile, zip_member_name: str) -> ZipInfo:
-        return self._indexed_member(_member_index(archive.infolist()), zip_member_name)
-
     @sensitivity(Sensitivity.INPUT)
     def _indexed_member(
         self,
@@ -520,11 +481,6 @@ def _require_listing_budget(member_listing_size_bytes: int, max_listing_bytes: i
             t'Cannot inspect this ZIP: its member listing exceeds the inspection limit. {max_listing_bytes=}. '
             t'An exact member can still be inspected if known.'
         )
-
-
-def _require_member_length(result: ReadSource, member_info: ZipInfo) -> None:
-    if len(result.contents) != member_info.file_size:
-        raise InputReadError("Cannot read the selected ZIP member: decoded length differs from its declared size")
 
 
 def _member_index(member_infos: list[ZipInfo]) -> dict[str, tuple[ZipInfo, ...]]:

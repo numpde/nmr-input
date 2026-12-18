@@ -382,18 +382,33 @@ class SourceAccessTests(unittest.TestCase):
 
         with ZipFile(archive_bytes, "w") as archive:
             archive.writestr("spectrum.jdx", b"x")
+            archive.writestr("empty", b"")
+
+        source = SourceRef("archive", "spectrum.jdx")
+        uploads = {"archive": archive_bytes.getvalue(), "plain": b"x"}
 
         with TemporaryDirectory() as directory:
-            access = SourceAccess({"upload:chosen": archive_bytes.getvalue()}, Path(directory), max_scope_bytes=3)
-            source = SourceRef("upload:chosen", "spectrum.jdx")
+            access = SourceAccess(uploads, Path(directory), max_scope_bytes=3)
 
-            with access.scope_reader(SourceRef("upload:chosen")) as reader:
-                with patch.object(ZipFile, "open", return_value=BytesIO(b"xxx")):
-                    with self.assertRaisesRegex(InputReadError, "decoded length"):
+            for root in ("archive", "plain"):
+                with (
+                    self.subTest(root=root),
+                    patch("nmr_input.access.ZipFile", wraps=ZipFile) as opened,
+                    access.scope_reader(SourceRef(root)) as reader,
+                ):
+                    with (
+                        patch.object(ZipFile, "open", return_value=BytesIO(b"xxx")),
+                        self.assertRaisesRegex(InputReadError, "decoded length"),
+                    ):
                         reader.read(source)
 
-                with patch.object(ZipFile, "open", side_effect=AssertionError("Exhausted scope opened a decoder")):
-                    with self.assertRaises(ScopeLimitError):
+                    opened.assert_called_once()
+                    self.assertEqual(b"", reader.read(SourceRef("archive", "empty")).contents)
+
+                    with (
+                        patch.object(ZipFile, "open", side_effect=AssertionError("Exhausted scope opened a decoder")),
+                        self.assertRaises(ScopeLimitError),
+                    ):
                         reader.read(source)
 
     def test_full_member_reads_require_declared_length_but_open_allows_partial_reads(self):
