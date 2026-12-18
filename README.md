@@ -11,33 +11,29 @@ It does not install NumPy, nmrglue or RDKit.
 
 ## Development
 
-`make help` lists commands. Package qualification asks once for the local
-Docker context and wheel pool. Supply both on the command line for unattended runs.
-The engine needs the pinned Python 3.14 image. Point `WHEELHOUSE` at an existing
-directory with the Tool and environment wheels. Builds and tests run offline
-with read-only inputs and disposable storage. The scientific and contract
-profiles in `compose/images.yaml` each have a lock under `builds/package/`.
-After changing a profile, run `packages/lock` and `packages/acquire` for that `PROFILE`.
+`make test/operator` uses Git, a local remote and a simulated GitHub CLI.
+It needs no GitHub login or wheel pool.
+
+After changing a package profile, run `make packages/lock` and `make packages/acquire`
+for that `PROFILE` and review its lock under `builds/package/`.
+Before `make package/build`, review and commit any changes to `compose/images.yaml`
+and the SDK selection under `hub/`. The contract build checks the declaration
+and `hub/release.json` against HEAD. Package code can have local edits.
+
+Use an engine with the pinned Python 3.14 images and a wheel pool containing
+the Tool and environment wheels. Supply both below or select them once when prompted.
 
 ```sh
 make test/operator
 make package/build DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
 ```
 
-The operator suite runs through the SDK host runner with Git. It exercises
-publication and retry with a temporary local remote and a simulated GitHub CLI.
-It needs neither a GitHub login nor the scientific wheel pool.
-
-Build outputs contain the wheel, source archive, metadata, qualification lock,
-source revision, checksums and qualification log. The exact wheel and its source
-rebuild run the scientific suite in the pinned Python 3.14 environment.
-A separate environment containing only mandatory dependencies checks
-that interpreter contracts import without the scientific dependencies.
-The SDK records the contract build, minimum Python tests and package checks
-separately under `tmp/`. If a stage fails, check its log, correct the cause
-and rerun the same target. The package record retains source and artifacts.
-Development candidates record the base Git revision and whether the checkout
-was dirty; the source archive and artifact hashes identify the qualified bytes.
+The offline build checks interpreter imports with only mandatory dependencies,
+tests the minimum Python runtime and runs the scientific suite on both the wheel
+and its source rebuild. Each stage has a record under `tmp/`. On failure,
+check that stage’s log, fix the cause and rerun the target. The package record
+retains the source archive, wheel, metadata, locks, checksums, qualification log,
+Git revision and whether the checkout had local edits.
 
 ## Release
 
