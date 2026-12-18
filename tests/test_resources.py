@@ -3,16 +3,45 @@
 from copy import deepcopy
 import json
 from pathlib import PurePosixPath
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from tests.helpers import CONTEXT, specimen, InputCase
 from nmr_input.session import InputSession
 from nmr_input.refs import SourceRef
 from nmr_input.errors import InputReadError
-from nmr_input.access import SourceAccess
+from nmr_input.access import ScopeLimitError, SourceAccess
 
 
 class ResourceBudgetTests(InputCase):
+    def test_resolve_shares_the_current_budget_across_selected_members(self):
+        self.upload('resource-embedded.nmrium.zip')
+        inventory = self.discover(member='state.json')
+        item = next(choice for choice in inventory.representations if len(choice.sources) == 2)
+        access = self.access()
+        selected = tuple(access.read(source) for source in item.sources)
+        total = sum(len(read.contents) for read in selected)
+
+        def resolve(limit):
+            current = SourceAccess(self.snapshots, self.root, max_scope_bytes=limit, max_listing_bytes=0)
+
+            return self.session.resolve(current, CONTEXT, item.id)
+
+        for (limit, blocked) in ((0, item.sources[0]), (total - 1, item.sources[1])):
+            with self.subTest(limit=limit):
+                with self.assertRaises(InputReadError) as rejected:
+                    resolve(limit)
+
+                cause = rejected.exception.__cause__
+                self.assertIsInstance(cause, ScopeLimitError)
+                self.assertEqual(cause.source, blocked)
+                self.assertEqual(cause.inspection_budget, limit)
+
+        with patch('nmr_input.access.ZipFile', wraps=ZipFile) as open_archive:
+            self.assertEqual(resolve(total).reads, selected)
+
+        open_archive.assert_called_once()
+
     def test_parameter_member_selection_keeps_its_required_data_read_failure(self):
         cases = (
             ("procs", "bruker-procs.txt", "1r", "bruker-1r.bin"),

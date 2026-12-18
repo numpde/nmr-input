@@ -170,19 +170,23 @@ class InputSession:
         representation = self._claims[identity]
         verified_reads = []
 
-        for component in representation.components:
-            try:
-                source_read = access.read(component.source)
-            except InputReadError as error:
-                raise InputReadError(
-                    "Cannot resolve this representation: a selected source could not be read"
-                ) from error
+        # Start at an exact component so unselected members need no listing.
+        try:
+            with access.scope_reader(representation.components[0].source) as reader:
+                for component in representation.components:
+                    source_read = reader.read(component.source)
 
-            if source_read.digest != component.digest:
-                raise InputReadError(
-                    "Cannot resolve this representation: its source bytes changed after inspection"
-                )
+                    if source_read.digest != component.digest:
+                        break
 
-            verified_reads.append(source_read)
+                    verified_reads.append(source_read)
+                else:
+                    return ResolvedRepresentation(deepcopy(representation), tuple(verified_reads))
+        except InputReadError as error:
+            raise InputReadError(
+                "Cannot resolve this representation: a selected source could not be read"
+            ) from error
 
-        return ResolvedRepresentation(deepcopy(representation), tuple(verified_reads))
+        raise InputReadError(
+            "Cannot resolve this representation: its source bytes changed after inspection"
+        )

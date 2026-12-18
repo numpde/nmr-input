@@ -120,7 +120,9 @@ Scoped reads retain the same source meaning as direct reads. A reference without
 a member reads the raw upload bytes, including ZIP container bytes. The scope
 budget counts raw bytes for whole-upload reads and expanded bytes for member
 reads. Scope creation still applies the inspection limits to its selected
-inventory.
+inventory. Resolving a selection rechecks its components against the current
+access limits. The selected components share one fresh scope budget, and exact
+ZIP selections do not require a listing of unrelated members.
 
 Resource defaults live in `nmr_input/defaults.toml` and are read together once.
 Both access classes accept `max_member_bytes`, `max_scope_bytes`, `max_members`,
