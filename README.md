@@ -11,19 +11,15 @@ It does not install NumPy, nmrglue or RDKit.
 
 ## Development
 
-`make help` lists commands. Container lanes require explicit
-`DOCKER_CONTEXT=<local rootless context>` and `WHEELHOUSE=<directory>` selections;
-omitting either opens a terminal menu or prompt. Unattended runs must supply them.
-The wheel pool must contain the declared Tool and selected environment wheels.
-`compose/images.yaml` references the scientific and lightweight contract
-environments, each with one complete lock under `builds/package/`. Use the shared
-`packages/lock` and `packages/acquire` lanes for each `PROFILE` after changing its
-intent; ordinary package qualification stays offline.
-The engine must already contain its pinned Python 3.14 image. Build and test lanes
-operate offline with read-only inputs and disposable container storage.
+`make help` lists commands. Package qualification asks once for the local
+Docker context and wheel pool. Supply both on the command line for unattended runs.
+The engine needs the pinned Python 3.14 image. Point `WHEELHOUSE` at an existing
+directory with the Tool and environment wheels. Builds and tests run offline
+with read-only inputs and disposable storage. The scientific and contract
+profiles in `compose/images.yaml` each have a lock under `builds/package/`.
+After changing a profile, run `packages/lock` and `packages/acquire` for that `PROFILE`.
 
 ```sh
-make test/package DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
 make test/operator
 make package/build DOCKER_CONTEXT=science WHEELHOUSE=/path/to/wheelhouse
 ```
@@ -37,9 +33,9 @@ source revision, checksums and qualification log. The exact wheel and its source
 rebuild run the scientific suite in the pinned Python 3.14 environment.
 A separate environment containing only mandatory dependencies checks
 that interpreter contracts import without the scientific dependencies.
-The issued shared operation owns container retirement, private logs and terminal
-publication. Source captures and qualification artifacts remain in its dated run.
-Candidate output is retained, including the log when qualification fails.
+The SDK records the contract build, minimum Python tests and package checks
+separately under `tmp/`. If a stage fails, check its log, correct the cause
+and rerun the same target. The package record retains source and artifacts.
 Development candidates record the base Git revision and whether the checkout
 was dirty; the source archive and artifact hashes identify the qualified bytes.
 
@@ -80,7 +76,7 @@ Drafts, incomplete publication and changed public artifacts still require inspec
 - `make/`: explicit command composition; `infrastructure/`: host workflow owners.
 - `containers/package/`: offline artifact build and installed-package tests.
 - `builds/package/`: pinned environment and Wheelhouse lock.
-- `tmp/<lane>-run-*`: invocation-owned scratch, removed on completion.
+- `tmp/` holds dated operation records. `make tmp/clean` applies the SDK retention policy.
 
 Fixture licences are recorded under their source directories. They do not imply
 a licence grant for this package's code.
